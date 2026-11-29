@@ -14,8 +14,13 @@ const FORWARD_HEADERS = [
   "if-match",
   "x-correlation-id",
   "x-filename",
+  "x-doc-type",
 ];
 const MAX_BODY_BYTES = 10 * 1024 * 1024 + 64 * 1024;
+// Lender model-training datasets may be larger than document uploads.
+const DATASET_PATH = /^v1\/models\/datasets$/;
+const MAX_DATASET_BYTES = 50 * 1024 * 1024;
+const STREAM_PATH = /^v1\/events\/stream$/;
 // In-request OCR/extraction of scanned policies can take minutes.
 const SLOW_PATH =
   /^v1\/policy-documents(\/[A-Za-z0-9]+\/(transcribe|extract))?$/;
@@ -67,13 +72,15 @@ async function forward(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
   let upstream: Response;
   let body: ArrayBuffer | undefined;
   if (req.method !== "GET") {
+    const limit = DATASET_PATH.test(joined) ? MAX_DATASET_BYTES : MAX_BODY_BYTES;
     const length = Number(req.headers.get("content-length") ?? "0");
-    if (length > MAX_BODY_BYTES)
-      return error(413, "PAYLOAD_TOO_LARGE", "Uploads are limited to 10 MB");
+    if (length > limit)
+      return error(413, "PAYLOAD_TOO_LARGE", "The upload is too large");
     body = await req.arrayBuffer();
-    if (body.byteLength > MAX_BODY_BYTES)
-      return error(413, "PAYLOAD_TOO_LARGE", "Uploads are limited to 10 MB");
+    if (body.byteLength > limit)
+      return error(413, "PAYLOAD_TOO_LARGE", "The upload is too large");
   }
+  const streaming = req.method === "GET" && STREAM_PATH.test(joined);
   const slow = req.method === "POST" && SLOW_PATH.test(joined);
   try {
     upstream = await fetch(`${BACKEND}/${joined}${req.nextUrl.search}`, {
@@ -81,7 +88,10 @@ async function forward(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       headers,
       body,
       cache: "no-store",
-      signal: AbortSignal.timeout(slow ? 180_000 : 30_000),
+      // Event streams live until the browser disconnects; everything else is bounded.
+      signal: streaming
+        ? req.signal
+        : AbortSignal.timeout(slow ? 180_000 : 30_000),
     });
   } catch {
     return error(
@@ -89,6 +99,17 @@ async function forward(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
       "BACKEND_UNAVAILABLE",
       "The lending service is unavailable. Please retry.",
     );
+  }
+  if (streaming && upstream.ok && upstream.body) {
+    return new NextResponse(upstream.body, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   }
   const out = new NextResponse(await upstream.arrayBuffer(), {
     status: upstream.status,
@@ -111,3 +132,5 @@ export const dynamic = "force-dynamic";
 export const GET = forward;
 export const POST = forward;
 export const PATCH = forward;
+export const PUT = forward;
+export const DELETE = forward;

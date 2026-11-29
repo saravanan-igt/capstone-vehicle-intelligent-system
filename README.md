@@ -158,6 +158,23 @@ docker run --rm -v "${PWD}:/src" python:3.12-slim sh -c "pip install -q pip-tool
 
 The backend image is built from the repository root (`docker build -f backend/Dockerfile .`), because it bakes in `data/`, `models/` and `vectorstore/`.
 
+Without Docker, `uv` can resolve the same Linux lock files from any OS:
+
+```powershell
+cd backend
+python -m uv pip compile requirements.in --generate-hashes --python-platform x86_64-manylinux_2_28 --python-version 3.12 -o requirements.lock
+python -m uv pip compile requirements-dev.in --generate-hashes --python-platform x86_64-manylinux_2_28 --python-version 3.12 -o requirements-dev.lock
+```
+
+### Running it for real lenders
+
+The platform is multi-tenant and production-hardened: lender onboarding, lender-owned SSO, borrower OTP sign-in,
+consent ledger, Key Fact Statement with APR, credit bureau, KYC and income verification, e-sign and e-NACH, lender-trained risk models
+with maker-checker approval, encryption of personal data at rest, data-subject rights and retention, malware
+scanning, rate limiting and live updates. See [docs/PRODUCTION.md](docs/PRODUCTION.md) for configuration, the
+deployment checklist and what still needs organisational work (VAPT, certifications, legal review). See
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for the provider integration contract.
+
 ### Tests
 
 ```powershell

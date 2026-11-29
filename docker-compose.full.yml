@@ -8,6 +8,16 @@
 name: vehicle-loan-advisor-full
 
 x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-development}
+  # Generate with: python -c "import base64,os;print('k1:'+base64.b64encode(os.urandom(32)).decode())"
+  DATA_ENCRYPTION_KEYS: ${DATA_ENCRYPTION_KEYS:-}
+  API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:8000}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-no-reply@vehicle-loan-advisor.local}
+  CLAMAV_HOST: ${CLAMAV_HOST:-}
   DOCUMENT_STORAGE_DIR: /app/data/documents
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
@@ -161,11 +171,14 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Streamlit frontend (the brief's UI). Server-side BFF in dev auth mode; talks only to the API.
+  # Streamlit customer portal. Borrowers sign in with an email one-time passcode; set LENDER_TENANT_ID to run a
+  # lender-branded portal. Demo accounts are only offered when APP_ENV=development.
   streamlit:
     build: ./streamlit_app
     environment:
       API_URL: http://api:8000
+      APP_ENV: ${APP_ENV:-development}
+      LENDER_TENANT_ID: ${LENDER_TENANT_ID:-}
       DEV_BFF_SHARED_SECRET: ${DEV_BFF_SHARED_SECRET:?set DEV_BFF_SHARED_SECRET in .env}
     ports:
       - "8501:8501"
@@ -173,6 +186,30 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+  # Malware scanning for uploads (start with: --profile scanning, and set CLAMAV_HOST=clamav).
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: ["scanning"]
+    expose: ["3310"]
+    restart: unless-stopped
+
+  # Scheduled data-retention / erasure job (run daily, e.g. from cron: --profile jobs run --rm retention).
+  retention:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    profiles: ["jobs"]
+    command: ["python", "-m", "app.ops.retention", "run"]
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgresql://vla_owner:${POSTGRES_OWNER_PASSWORD}@db:5432/vla
+    volumes:
+      - docs-data:/app/data/documents
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
 
 volumes:
   pg-data:

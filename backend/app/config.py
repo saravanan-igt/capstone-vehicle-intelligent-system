@@ -12,22 +12,74 @@ def assets_dir() -> Path:
 
 
 def _bool(name: str, default: bool) -> bool:
-    return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes"}
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():  # an empty value in .env means "use the default", never "false"
+        return default
+    return raw.strip().lower() in {"1", "true", "yes"}
 
 
 def _opt(name: str) -> str | None:
     return os.getenv(name) or None
 
 
+def _secret(name: str, default: str | None = None) -> str | None:
+    """Reads NAME_FILE first (Kubernetes/Vault/Secrets Store CSI mounted secret), then NAME."""
+    path = os.getenv(f"{name}_FILE")
+    if path:
+        return Path(path).read_text("utf-8").strip() or default
+    return os.getenv(name) or default
+
+
+DEV_SECRET_DEFAULT = "local-dev-only"
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./data/vla.db"))
+    # development | staging | production. Non-development environments refuse unsafe settings at startup.
+    app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development").strip().lower())
+    database_url: str = field(default_factory=lambda: _secret("DATABASE_URL", "sqlite:///./data/vla.db") or "")
     # Privileged owner connection for migrations, seed and the outbox relay; the runtime role is subject to RLS.
-    database_admin_url: str | None = field(default_factory=lambda: _opt("DATABASE_ADMIN_URL"))
+    database_admin_url: str | None = field(default_factory=lambda: _secret("DATABASE_ADMIN_URL"))
     migrate_on_startup: bool = field(default_factory=lambda: _bool("MIGRATE_ON_STARTUP", True))
     # "dev" trusts the X-Dev-User header from the BFF; never enable outside local demos. "oidc" validates JWTs.
     auth_mode: str = field(default_factory=lambda: os.getenv("AUTH_MODE", "dev"))
-    dev_shared_secret: str = field(default_factory=lambda: os.getenv("DEV_BFF_SHARED_SECRET", "local-dev-only"))
+    dev_shared_secret: str = field(
+        default_factory=lambda: _secret("DEV_BFF_SHARED_SECRET", DEV_SECRET_DEFAULT) or DEV_SECRET_DEFAULT)
+    # Comma-separated "kid:base64(32-byte key)"; the first key encrypts, all keys decrypt (rotation).
+    data_encryption_keys: str | None = field(default_factory=lambda: _secret("DATA_ENCRYPTION_KEYS"))
+    customer_session_ttl_minutes: int = field(
+        default_factory=lambda: int(os.getenv("CUSTOMER_SESSION_TTL_MINUTES", "480")))
+    otp_ttl_seconds: int = field(default_factory=lambda: int(os.getenv("OTP_TTL_SECONDS", "300")))
+    otp_max_attempts: int = field(default_factory=lambda: int(os.getenv("OTP_MAX_ATTEMPTS", "5")))
+    otp_requests_per_hour: int = field(default_factory=lambda: int(os.getenv("OTP_REQUESTS_PER_HOUR", "5")))
+    retention_days_unsanctioned: int = field(
+        default_factory=lambda: int(os.getenv("RETENTION_DAYS_UNSANCTIONED", "180")))
+    rate_limit_per_minute: int = field(default_factory=lambda: int(os.getenv("RATE_LIMIT_PER_MINUTE", "300")))
+    auth_rate_limit_per_minute: int = field(
+        default_factory=lambda: int(os.getenv("AUTH_RATE_LIMIT_PER_MINUTE", "20")))
+    # Public base URL of this API (webhook callbacks, e-sign return links).
+    api_public_url: str = field(default_factory=lambda: os.getenv("API_PUBLIC_URL", "http://127.0.0.1:8000"))
+    # Platform-default providers; each lender may override them with its own integration credentials.
+    smtp_host: str | None = field(default_factory=lambda: _opt("SMTP_HOST"))
+    smtp_port: int = field(default_factory=lambda: int(os.getenv("SMTP_PORT", "587")))
+    smtp_username: str | None = field(default_factory=lambda: _opt("SMTP_USERNAME"))
+    smtp_password: str | None = field(default_factory=lambda: _secret("SMTP_PASSWORD"))
+    smtp_from: str = field(default_factory=lambda: os.getenv("SMTP_FROM", "no-reply@vehicle-loan-advisor.local"))
+    clamav_host: str | None = field(default_factory=lambda: _opt("CLAMAV_HOST"))
+    clamav_port: int = field(default_factory=lambda: int(os.getenv("CLAMAV_PORT", "3310")))
+    # local | s3 (S3 uses SSE-KMS when S3_KMS_KEY_ID is set).
+    storage_backend: str = field(default_factory=lambda: os.getenv("STORAGE_BACKEND", "local").strip().lower())
+    s3_bucket: str | None = field(default_factory=lambda: _opt("S3_BUCKET"))
+    s3_prefix: str = field(default_factory=lambda: os.getenv("S3_PREFIX", "documents/"))
+    s3_region: str | None = field(default_factory=lambda: _opt("AWS_REGION"))
+    s3_endpoint_url: str | None = field(default_factory=lambda: _opt("S3_ENDPOINT_URL"))
+    s3_kms_key_id: str | None = field(default_factory=lambda: _opt("S3_KMS_KEY_ID"))
+    # When a lender has no approved model of its own, fall back to the platform baseline model.
+    allow_baseline_model: bool = field(default_factory=lambda: _bool("ALLOW_BASELINE_MODEL", True))
+    # Officers can only sanction loans whose credit report and KYC were verified through the lender's providers.
+    require_verification_for_sanction: bool = field(default_factory=lambda: _bool(
+        "REQUIRE_VERIFICATION_FOR_SANCTION", os.getenv("APP_ENV", "development").strip().lower() != "development"))
+    sse_poll_seconds: float = field(default_factory=lambda: float(os.getenv("SSE_POLL_SECONDS", "2")))
     oidc_issuer: str | None = field(default_factory=lambda: _opt("OIDC_ISSUER"))
     oidc_audience: str | None = field(default_factory=lambda: _opt("OIDC_AUDIENCE"))
     oidc_jwks_url: str | None = field(default_factory=lambda: _opt("OIDC_JWKS_URL"))
@@ -46,7 +98,7 @@ class Settings:
     json_logs: bool = field(default_factory=lambda: _bool("JSON_LOGS", False))
     worker_concurrency: int = field(default_factory=lambda: int(os.getenv("WORKER_CONCURRENCY", "2")))
     worker_metrics_port: int = field(default_factory=lambda: int(os.getenv("WORKER_METRICS_PORT", "9100")))
-    gemini_api_key: str | None = field(default_factory=lambda: os.getenv("GEMINI_API_KEY") or None)
+    gemini_api_key: str | None = field(default_factory=lambda: _secret("GEMINI_API_KEY"))
     gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
     gemini_timeout_ms: int = field(default_factory=lambda: int(os.getenv("GEMINI_TIMEOUT_MS", "15000")))
     # Scanned-document OCR runs in-request and can take far longer than an explanation.
@@ -59,3 +111,34 @@ class Settings:
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: tuple(o for o in os.getenv("CORS_ORIGINS", "").split(",") if o)
     )
+
+    @property
+    def is_development(self) -> bool:
+        return self.app_env == "development"
+
+
+def production_problems(s: Settings) -> list[str]:
+    """Settings that are acceptable for a local demo but must never reach staging or production."""
+    if s.is_development:
+        return []
+    problems = []
+    if s.app_env not in {"staging", "production"}:
+        problems.append(f"APP_ENV must be development, staging or production (got {s.app_env!r})")
+    if s.auth_mode != "oidc":
+        problems.append("AUTH_MODE must be 'oidc' (dev header authentication is for local demos only)")
+    if s.dev_shared_secret == DEV_SECRET_DEFAULT or len(s.dev_shared_secret) < 32:
+        problems.append("DEV_BFF_SHARED_SECRET must be a random value of at least 32 characters")
+    if not s.data_encryption_keys:
+        problems.append("DATA_ENCRYPTION_KEYS is required to encrypt personal data at rest")
+    if s.database_url.startswith("sqlite"):
+        problems.append("DATABASE_URL must point to PostgreSQL (SQLite is single-writer and has no RLS)")
+    if "*" in s.cors_origins:
+        problems.append("CORS_ORIGINS must not contain '*'")
+    if s.app_env == "production":
+        if s.seed_on_startup:
+            problems.append("SEED_ON_STARTUP must be false in production (it loads synthetic demo lenders and users)")
+        if s.storage_backend != "s3":
+            problems.append("STORAGE_BACKEND must be 's3' in production (local disk is not replicated)")
+        if not s.api_public_url.startswith("https://"):
+            problems.append("API_PUBLIC_URL must use https in production")
+    return problems

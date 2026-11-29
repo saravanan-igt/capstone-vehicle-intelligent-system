@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { useLiveSync, useMe } from "@/components/Shell";
 import {
   Cite,
   Empty,
@@ -16,7 +17,15 @@ import {
 import { VehicleMatches } from "@/components/VehicleMatches";
 import { api, ApiError, useApi } from "@/lib/api";
 import { dateTime, humanize, money, percent } from "@/lib/format";
-import type { Application, Decision, Explanation, Replay } from "@/lib/types";
+import type {
+  Application,
+  ApplicationDocument,
+  Decision,
+  Explanation,
+  LoanContract,
+  Replay,
+  Verification,
+} from "@/lib/types";
 
 const CALC_LABELS: [string, string, "money" | "rate" | "plain"][] = [
   ["qualifying_monthly_income", "Qualifying monthly income", "money"],
@@ -48,7 +57,10 @@ const CALC_LABELS: [string, string, "money" | "rate" | "plain"][] = [
 
 export default function ApplicationDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const me = useMe();
+  const live = useLiveSync();
   const app = useApi<Application>(`v1/applications/${id}`);
+  const docs = useApi<ApplicationDocument[]>(`v1/applications/${id}/documents`);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [decisionState, setDecisionState] = useState<
     "loading" | "none" | "ready" | "error"
@@ -57,8 +69,8 @@ export default function ApplicationDetailPage() {
   const [busy, setBusy] = useState(false);
   const idem = useRef<string | null>(null);
 
-  async function loadDecision() {
-    setDecisionState("loading");
+  async function loadDecision(silent = false) {
+    if (!silent) setDecisionState("loading");
     try {
       setDecision(await api<Decision>(`v1/applications/${id}/decision`));
       setDecisionState("ready");
@@ -74,6 +86,14 @@ export default function ApplicationDetailPage() {
   useEffect(() => {
     void loadDecision();
   }, [id]);
+
+  useEffect(() => {
+    if (live.version > 0) {
+      app.reload();
+      docs.reload();
+      void loadDecision(true);
+    }
+  }, [live.version, app.reload, docs.reload]);
 
   async function evaluate() {
     setBusy(true);
@@ -148,6 +168,37 @@ export default function ApplicationDetailPage() {
                 </dd>
                 <dt>Application created</dt>
                 <dd>{dateTime(app.data.created_at)}</dd>
+                <dt>Lender review</dt>
+                <dd>
+                  <StatusBadge value={app.data.review_status} />
+                  {app.data.reviewer_name && (
+                    <span className="muted small">
+                      {" "}
+                      · by {app.data.reviewer_name}
+                    </span>
+                  )}
+                </dd>
+                {app.data.selected_vehicle && (
+                  <>
+                    <dt>Selected vehicle</dt>
+                    <dd>
+                      <Link
+                        href={`/vehicles/${app.data.selected_vehicle.id}`}
+                        className="cite"
+                      >
+                        {app.data.selected_vehicle.make}{" "}
+                        {app.data.selected_vehicle.model}{" "}
+                        {app.data.selected_vehicle.variant}
+                      </Link>
+                    </dd>
+                  </>
+                )}
+                {app.data.customer_note && (
+                  <>
+                    <dt>Customer note</dt>
+                    <dd>{app.data.customer_note}</dd>
+                  </>
+                )}
               </dl>
             </div>
             <div className="card">
@@ -207,6 +258,41 @@ export default function ApplicationDetailPage() {
                 </dd>
               </dl>
             </div>
+          </div>
+        )}
+
+        {app.data && (
+          <div className="grid g-2 mt" style={{ marginBottom: 16 }}>
+            <DocumentsPanel
+              appId={id}
+              items={docs.data ?? []}
+              loading={docs.loading}
+              canReview={Boolean(me?.permissions.includes("application:review"))}
+              onChanged={() => {
+                docs.reload();
+                app.reload();
+              }}
+            />
+            {me?.permissions.includes("application:review") && (
+              <OfficerReviewPanel
+                app={app.data}
+                onReviewed={(updated) => {
+                  app.setData(updated);
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        {app.data && me?.permissions.includes("application:review") && (
+          <div className="grid g-2 mt" style={{ marginBottom: 16 }}>
+            <VerificationsPanel appId={id} refreshKey={live.version} />
+            <ContractPanel
+              appId={id}
+              sanctioned={app.data.review_status === "OFFICER_APPROVED"}
+              canManage={Boolean(me?.permissions.includes("contract:manage"))}
+              refreshKey={live.version}
+            />
           </div>
         )}
 
@@ -480,6 +566,454 @@ export default function ApplicationDetailPage() {
         )}
       </div>
     </>
+  );
+}
+
+function OfficerReviewPanel({
+  app,
+  onReviewed,
+}: {
+  app: Application;
+  onReviewed: (updated: Application) => void;
+}) {
+  const [notes, setNotes] = useState(app.officer_notes ?? "");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNotes(app.officer_notes ?? "");
+  }, [app.officer_notes]);
+
+  async function submitReview(
+    decision: "OFFICER_APPROVED" | "DOCS_REQUESTED" | "OFFICER_REJECTED",
+  ) {
+    setBusy(decision);
+    setError(null);
+    setSavedMsg(null);
+    try {
+      const updated = await api<Application>(
+        `v1/applications/${app.id}/review`,
+        {
+          method: "POST",
+          json: { decision, officer_notes: notes || null },
+        },
+      );
+      onReviewed(updated);
+      setSavedMsg(`Updated status to ${decision.replace(/_/g, " ")}.`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e : null);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-title">
+        <h2>Loan officer decision &amp; customer response</h2>
+        <StatusBadge value={app.review_status} />
+      </div>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Your decision and notes are pushed live to the customer&apos;s Streamlit
+        application tracker and recorded in the audit log. Automated policy &amp;
+        ML snapshots remain immutable.
+      </p>
+      {error && <ErrorNotice error={error} />}
+      {savedMsg && (
+        <div className="notice success" style={{ marginBottom: 10 }}>
+          {savedMsg}
+        </div>
+      )}
+      <div className="field" style={{ marginBottom: 12 }}>
+        <label htmlFor="officer-notes">
+          Officer notes / document instructions
+        </label>
+        <textarea
+          id="officer-notes"
+          rows={3}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Add sanction remarks, verification notes, or list documents required from the customer…"
+          style={{ width: "100%", padding: 8 }}
+        />
+      </div>
+      <div className="btn-row" style={{ flexWrap: "wrap" }}>
+        <button
+          className="btn green"
+          disabled={busy !== null}
+          onClick={() => submitReview("OFFICER_APPROVED")}
+        >
+          <Icon name="check" width={14} />
+          {busy === "OFFICER_APPROVED" ? "Saving…" : "Approve & sanction"}
+        </button>
+        <button
+          className="btn ghost"
+          disabled={busy !== null}
+          onClick={() => submitReview("DOCS_REQUESTED")}
+        >
+          {busy === "DOCS_REQUESTED" ? "Saving…" : "Request documents"}
+        </button>
+        <button
+          className="btn ghost"
+          style={{ color: "var(--red)" }}
+          disabled={busy !== null}
+          onClick={() => submitReview("OFFICER_REJECTED")}
+        >
+          <Icon name="x" width={14} />
+          {busy === "OFFICER_REJECTED" ? "Saving…" : "Decline"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DocumentsPanel({
+  appId,
+  items,
+  loading,
+  canReview,
+  onChanged,
+}: {
+  appId: string;
+  items: ApplicationDocument[];
+  loading: boolean;
+  canReview: boolean;
+  onChanged: () => void;
+}) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  async function reviewDoc(docId: string, status: "VERIFIED" | "REJECTED") {
+    setBusyId(docId);
+    setError(null);
+    try {
+      await api(`v1/applications/${appId}/documents/${docId}/review`, {
+        method: "POST",
+        json: { status },
+      });
+      onChanged();
+    } catch (e) {
+      setError(e instanceof ApiError ? e : null);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-title">
+        <h2>Supporting KYC &amp; income documents</h2>
+        <span className="sub">{items.length} uploaded</span>
+      </div>
+      {error && <ErrorNotice error={error} />}
+      {loading && items.length === 0 && <Loading rows={2} />}
+      {!loading && items.length === 0 && (
+        <Empty>
+          No KYC or income documents uploaded by the customer yet.
+        </Empty>
+      )}
+      {items.length > 0 && (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>File</th>
+              <th>Status</th>
+              <th className="num">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((d) => (
+              <tr key={d.id}>
+                <td>{humanize(d.doc_type)}</td>
+                <td>
+                  <a
+                    href={`/api/bff/v1/applications/${appId}/documents/${d.id}/file`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="cite"
+                  >
+                    {d.filename}
+                  </a>
+                  <div className="muted small">
+                    {(d.size_bytes / 1024).toFixed(1)} KB
+                  </div>
+                </td>
+                <td>
+                  <StatusBadge value={d.status} />
+                </td>
+                <td className="num">
+                  {canReview && (
+                    <div
+                      className="btn-row"
+                      style={{ justifyContent: "flex-end" }}
+                    >
+                      <button
+                        className="btn ghost"
+                        disabled={busyId === d.id || d.status === "VERIFIED"}
+                        onClick={() => reviewDoc(d.id, "VERIFIED")}
+                      >
+                        Verify
+                      </button>
+                      <button
+                        className="btn ghost"
+                        style={{ color: "var(--red)" }}
+                        disabled={busyId === d.id || d.status === "REJECTED"}
+                        onClick={() => reviewDoc(d.id, "REJECTED")}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function VerificationsPanel({ appId, refreshKey }: { appId: string; refreshKey: number }) {
+  const list = useApi<Verification[]>(`v1/applications/${appId}/verifications`);
+  const [pan, setPan] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  useEffect(() => {
+    if (refreshKey > 0) list.reload();
+  }, [refreshKey, list.reload]);
+
+  async function run(kind: "bureau" | "kyc" | "income") {
+    setBusy(kind);
+    setError(null);
+    try {
+      await api(`v1/applications/${appId}/verifications/${kind}`, {
+        method: "POST",
+        json: kind === "income" ? undefined : kind === "bureau" ? { pan } : { pan, name },
+      });
+      list.reload();
+    } catch (e) {
+      setError(e instanceof ApiError ? e : null);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-title">
+        <h2>Verification</h2>
+        <span className="sub">Credit bureau, PAN KYC and income (needs the borrower&apos;s consent)</span>
+      </div>
+      <div className="btn-row" style={{ flexWrap: "wrap" }}>
+        <input
+          aria-label="PAN"
+          placeholder="PAN (ABCDE1234F)"
+          value={pan}
+          maxLength={10}
+          onChange={(e) => setPan(e.target.value.toUpperCase())}
+          style={{ width: 150, padding: 6 }}
+        />
+        <input
+          aria-label="Name as per PAN"
+          placeholder="Name as per PAN"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          style={{ width: 180, padding: 6 }}
+        />
+        <button className="btn ghost" disabled={busy !== null || pan.length !== 10} onClick={() => run("bureau")}>
+          {busy === "bureau" ? "Pulling…" : "Pull bureau"}
+        </button>
+        <button
+          className="btn ghost"
+          disabled={busy !== null || pan.length !== 10 || name.trim().length < 2}
+          onClick={() => run("kyc")}
+        >
+          {busy === "kyc" ? "Verifying…" : "Verify KYC"}
+        </button>
+        <button className="btn ghost" disabled={busy !== null} onClick={() => run("income")}>
+          {busy === "income" ? "Verifying…" : "Verify income"}
+        </button>
+      </div>
+      {error && <ErrorNotice error={error} />}
+      {list.data && list.data.length > 0 ? (
+        <table className="table" style={{ marginTop: 10 }}>
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>Status</th>
+              <th>Result</th>
+              <th>Provider</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.map((v) => (
+              <tr key={v.id}>
+                <td>
+                  {v.kind}
+                  <div className="muted small">{dateTime(v.created_at)}</div>
+                </td>
+                <td>
+                  <StatusBadge value={v.status} />
+                </td>
+                <td className="small">
+                  {Object.entries(v.result)
+                    .map(([k, val]) => `${humanize(k)}: ${String(val)}`)
+                    .join(" · ")}
+                </td>
+                <td className="small">
+                  {v.provider}
+                  {v.mode === "sandbox" && <span className="badge orange"> sandbox</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted small" style={{ marginTop: 10 }}>
+          No verifications yet. Re-evaluate after verifying: verified values replace self-declared ones.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ContractPanel({
+  appId,
+  sanctioned,
+  canManage,
+  refreshKey,
+}: {
+  appId: string;
+  sanctioned: boolean;
+  canManage: boolean;
+  refreshKey: number;
+}) {
+  const [contract, setContract] = useState<LoanContract | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [utr, setUtr] = useState("");
+
+  async function load() {
+    try {
+      setContract(await api<LoanContract>(`v1/applications/${appId}/contract`));
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) setError(e instanceof ApiError ? e : null);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, [appId, refreshKey]);
+
+  async function act(fn: () => Promise<LoanContract>) {
+    setBusy(true);
+    setError(null);
+    try {
+      setContract(await fn());
+    } catch (e) {
+      setError(e instanceof ApiError ? e : null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-title">
+        <h2>Loan contract</h2>
+        {contract && <StatusBadge value={contract.disbursement_status} />}
+      </div>
+      {error && <ErrorNotice error={error} />}
+      {!contract && (
+        <>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            After sanction, issue the Key Fact Statement and loan agreement for e-signature. The borrower then
+            authorises the e-NACH mandate; disbursement unlocks when both are complete.
+          </p>
+          {canManage && (
+            <button
+              className="btn primary"
+              disabled={busy || !sanctioned}
+              onClick={() => act(() => api<LoanContract>(`v1/applications/${appId}/contract`, { method: "POST" }))}
+            >
+              {sanctioned ? "Issue KFS & agreement" : "Sanction the application first"}
+            </button>
+          )}
+        </>
+      )}
+      {contract && (
+        <>
+          <dl className="dl">
+            <dt>e-Sign</dt>
+            <dd>
+              <StatusBadge value={contract.esign_status} /> {contract.esign_provider}
+            </dd>
+            <dt>e-NACH mandate</dt>
+            <dd>
+              <StatusBadge value={contract.mandate_status} /> {contract.mandate_provider ?? ""}
+            </dd>
+            <dt>APR</dt>
+            <dd>{String(contract.kfs?.annual_percentage_rate_percent ?? "—")}%</dd>
+            <dt>Agreement hash</dt>
+            <dd className="mono">{contract.agreement_sha256.slice(0, 16)}</dd>
+            {contract.disbursement_reference && (
+              <>
+                <dt>Disbursement ref</dt>
+                <dd className="mono">{contract.disbursement_reference}</dd>
+              </>
+            )}
+          </dl>
+          <div className="btn-row" style={{ flexWrap: "wrap", marginTop: 10 }}>
+            <a
+              className="btn ghost"
+              href={`/api/bff/v1/applications/${appId}/contract/agreement`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View agreement
+            </a>
+            <a
+              className="btn ghost"
+              href={`/api/bff/v1/decisions/${contract.decision_id}/kfs?format=html`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View KFS
+            </a>
+            {canManage && contract.disbursement_status === "READY" && (
+              <>
+                <input
+                  aria-label="Disbursement reference"
+                  placeholder="UTR / LMS reference"
+                  value={utr}
+                  onChange={(e) => setUtr(e.target.value)}
+                  style={{ width: 170, padding: 6 }}
+                />
+                <button
+                  className="btn green"
+                  disabled={busy || utr.trim().length < 3}
+                  onClick={() =>
+                    act(() =>
+                      api<LoanContract>(`v1/applications/${appId}/contract/disburse`, {
+                        method: "POST",
+                        json: { reference: utr.trim() },
+                      }),
+                    )
+                  }
+                >
+                  Mark disbursed
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

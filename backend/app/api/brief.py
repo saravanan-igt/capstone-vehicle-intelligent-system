@@ -70,7 +70,8 @@ def health(request: Request) -> dict[str, Any]:
 @router.post("/predict", status_code=201)
 def predict(body: ApplicantInput, request: Request, p: PrincipalDep, session: SessionDep,
             cid: CidDep) -> dict[str, Any]:
-    decision = advisor.predict(session, p, body, request.app.state.today(), cid, request.app.state.eligibility_model)
+    decision = advisor.predict(session, p, body, request.app.state.today(), cid,
+                               request.app.state.models.resolve(session, p.tenant_id))
     session.commit()
     return advisor.predict_view(decision)
 
@@ -82,7 +83,7 @@ def loan_amount(body: LoanAmountRequest, request: Request, p: PrincipalDep, sess
         raise unprocessable("DECISION_OR_APPLICANT", "Provide exactly one of decision_id or applicant")
     if body.applicant is not None:
         decision = advisor.predict(session, p, body.applicant, request.app.state.today(), cid,
-                                   request.app.state.eligibility_model)
+                                   request.app.state.models.resolve(session, p.tenant_id))
         session.commit()
     else:
         assert body.decision_id is not None

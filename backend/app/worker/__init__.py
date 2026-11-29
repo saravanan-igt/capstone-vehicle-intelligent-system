@@ -36,7 +36,7 @@ from app.infrastructure.observability import (
     correlation_id_var,
 )
 from app.infrastructure.quota import Quota, build_quota
-from app.infrastructure.storage import DocumentStore, LocalDocumentStore
+from app.infrastructure.storage import DocumentStore
 
 log = logging.getLogger("vla.worker")
 QUEUE_NAME = "documents"
@@ -114,12 +114,15 @@ def build_processor(sessions: sessionmaker[Session], store: DocumentStore, ai: D
 async def run(settings: Settings) -> None:
     if not settings.redis_queue_url:
         raise SystemExit("REDIS_QUEUE_URL is required for the worker")
+    from app.bootstrap import configure_runtime, store_from_settings
+
+    configure_runtime(settings)
     admin_engine = make_engine(settings.database_admin_url or settings.database_url)
     if settings.migrate_on_startup:
         migrate(admin_engine)
     admin_sessions = make_session_factory(admin_engine)
     sessions = make_session_factory(make_engine(settings.database_url))
-    store = LocalDocumentStore(settings.document_storage_dir)
+    store = store_from_settings(settings)
     ai = build_document_ai(settings.gemini_api_key, settings.gemini_model, settings.gemini_document_timeout_ms,
                            settings.ai_enabled)
     quota = build_quota(settings.redis_cache_url, settings.ai_daily_budget_per_tenant,

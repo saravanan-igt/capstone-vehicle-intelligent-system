@@ -10,12 +10,21 @@ from sqlalchemy.orm import Session
 from app.application.services import canonical_json, sha256
 from app.config import assets_dir
 from app.domain.policy import PolicyDocument
-from app.infrastructure.models import Membership, PolicyVersion, Tenant, User, Vehicle, VehiclePrice
+from app.infrastructure.models import (
+    Membership,
+    PolicyVersion,
+    Tenant,
+    TenantSettings,
+    User,
+    Vehicle,
+    VehiclePrice,
+)
 
 POLICY_DIR = assets_dir() / "data" / "documents" / "policy"
 CATALOGUE = assets_dir() / "data" / "raw" / "vehicles.json"
 log = logging.getLogger(__name__)
 
+PLATFORM_TENANT = "t-platform"
 TENANTS = [
     ("t-northwind", "Northwind Auto Finance (synthetic)", "NW-AUTO-STD-2026.1.json"),
     ("t-southbay", "Southbay Motor Credit (synthetic)", "SB-AUTO-PRIME-2026.1.json"),
@@ -27,17 +36,33 @@ USERS = [
     ("u-omar", "omar@example.test", "Omar Officer", [("t-northwind", "loan_officer")]),
     ("u-priya", "priya@example.test", "Priya Policy Admin", [("t-northwind", "policy_admin")]),
     ("u-tara", "tara@example.test", "Tara Tenant Admin", [("t-northwind", "tenant_admin")]),
+    ("u-mira", "mira@example.test", "Mira Model Risk", [("t-northwind", "model_risk_officer")]),
     ("u-ben", "ben@example.test", "Ben Applicant", [("t-southbay", "applicant")]),
     ("u-lena", "lena@example.test", "Lena Officer", [("t-southbay", "loan_officer"), ("t-southbay", "policy_admin")]),
+    ("u-vera", "vera@vendor.test", "Vera Platform Admin", [(PLATFORM_TENANT, "platform_admin")]),
 ]
+DISCLOSURES = {
+    "t-northwind": ("Northwind Auto Finance", "grievance@northwind.example", "#2b3ab0"),
+    "t-southbay": ("Southbay Motor Credit", "grievance@southbay.example", "#13965f"),
+}
 
 
 def seed(session: Session) -> None:
+    if session.get(Tenant, PLATFORM_TENANT) is None:
+        session.add(Tenant(id=PLATFORM_TENANT, name="Platform operations", kind="platform",
+                           default_product="platform", currency="INR", jurisdiction="IN"))
+        session.flush()
     for tenant_id, name, policy_file in TENANTS:
         if session.get(Tenant, tenant_id) is None:
             session.add(Tenant(id=tenant_id, name=name, kind="lender", default_product="new-car-fixed",
                                currency="INR", jurisdiction="IN"))
             session.flush()
+        if session.get(TenantSettings, tenant_id) is None:
+            brand, grievance, colour = DISCLOSURES[tenant_id]
+            session.add(TenantSettings(tenant_id=tenant_id, brand_name=brand, primary_color=colour,
+                                       grievance_officer_name="Grievance Redressal Officer",
+                                       grievance_officer_email=grievance, cooling_off_days=3,
+                                       regulatory_entity=f"{brand} (synthetic demo lender)", updated_by="seed"))
         doc = PolicyDocument.model_validate_json((POLICY_DIR / policy_file).read_text("utf-8"))
         body = canonical_json(doc.model_dump(mode="json"))
         existing = session.scalar(select(PolicyVersion).where(

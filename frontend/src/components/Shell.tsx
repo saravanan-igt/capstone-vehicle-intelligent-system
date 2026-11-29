@@ -6,11 +6,21 @@ import { createContext, useContext, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
-import { useApi } from "@/lib/api";
-import type { Me } from "@/lib/types";
+import { useApi, useLiveStream } from "@/lib/api";
+import type { LiveState, Me } from "@/lib/types";
 
 const MeContext = createContext<Me | null>(null);
 export const useMe = () => useContext(MeContext);
+
+const LiveSyncContext = createContext<{
+  state: LiveState | null;
+  version: number;
+  mode?: "connecting" | "live" | "polling";
+}>({
+  state: null,
+  version: 0,
+});
+export const useLiveSync = () => useContext(LiveSyncContext);
 
 type NavItem = { href: string; label: string; icon: IconName; perm?: string };
 const NAV: { section: string; items: NavItem[] }[] = [
@@ -24,7 +34,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
         icon: "form",
         perm: "application:create",
       },
-      { href: "/applications", label: "Applications", icon: "list" },
+      { href: "/applications", label: "Applications", icon: "list", perm: "application:read_all" },
     ],
   },
   {
@@ -39,7 +49,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     ],
   },
   {
-    section: "Policy",
+    section: "Risk & policy",
     items: [
       {
         href: "/policies",
@@ -47,13 +57,22 @@ const NAV: { section: string; items: NavItem[] }[] = [
         icon: "policy",
         perm: "policy:read",
       },
+      { href: "/models", label: "Risk models", icon: "sparkle", perm: "model:read" },
     ],
   },
   {
     section: "Administration",
     items: [
+      { href: "/admin/settings", label: "Lender settings", icon: "settings", perm: "tenant:manage" },
+      { href: "/admin/staff", label: "Staff & roles", icon: "coin", perm: "tenant:manage" },
+      { href: "/admin/integrations", label: "Integrations", icon: "puzzle", perm: "tenant:manage" },
+      { href: "/admin/privacy", label: "Privacy requests", icon: "doc", perm: "privacy:manage" },
       { href: "/audit", label: "Audit Log", icon: "audit", perm: "audit:read" },
     ],
+  },
+  {
+    section: "Platform",
+    items: [{ href: "/platform", label: "Lenders", icon: "globe", perm: "platform:manage" }],
   },
 ];
 
@@ -70,6 +89,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { data: me } = useApi<Me>("v1/me");
+  const live = useLiveStream<LiveState>(
+    me && me.tenant.kind !== "platform" ? "v1/events/stream" : null,
+    "v1/live-state",
+  );
 
   async function logout() {
     const res = await fetch("/api/auth/logout", {
@@ -94,9 +117,10 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <MeContext.Provider value={me}>
-      <a href="#main" className="sr-only">
-        Skip to content
-      </a>
+      <LiveSyncContext.Provider value={live}>
+        <a href="#main" className="sr-only">
+          Skip to content
+        </a>
       <div className="shell">
         <aside className="sidebar" aria-label="Primary">
           <Logo />
@@ -158,15 +182,31 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
             <div className="topbar-right">
               <span
-                className="badge purple"
-                title="All lenders, applicants and vehicles are synthetic"
+                className={`badge ${live.mode === "live" ? "green" : live.mode === "polling" ? "orange" : "grey"}`}
+                title="Updates are pushed from the lending service as they happen"
               >
-                SYNTHETIC DATA
+                ● {live.mode === "polling" ? "SYNC (polling)" : live.mode === "live" ? "LIVE" : "CONNECTING"}
               </span>
-              <span className="icon-btn" aria-hidden="true">
+              {live.state && live.state.pending_officer_review > 0 && (
+                <Link
+                  href="/applications"
+                  className="badge orange"
+                  title="Customer applications awaiting officer action"
+                >
+                  {live.state.pending_officer_review} awaiting review
+                </Link>
+              )}
+              <Link
+                href="/applications"
+                className="icon-btn"
+                title="Applications queue"
+                aria-label="Applications queue"
+              >
                 <Icon name="bell" width={18} />
-                <span className="dot" />
-              </span>
+                {(live.state?.pending_officer_review ?? 0) > 0 && (
+                  <span className="dot" />
+                )}
+              </Link>
               <span className="icon-btn" aria-hidden="true">
                 <Icon name="mail" width={18} />
               </span>
@@ -208,6 +248,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </footer>
         </div>
       </div>
+      </LiveSyncContext.Provider>
     </MeContext.Provider>
   );
 }

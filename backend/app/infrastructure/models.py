@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -14,8 +15,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.infrastructure.crypto import EncryptedText
 
 
 def new_id() -> str:
@@ -34,11 +38,55 @@ class Tenant(Base):
     __tablename__ = "tenants"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
-    kind: Mapped[str] = mapped_column(String(20), default="lender")
+    kind: Mapped[str] = mapped_column(String(20), default="lender")  # lender | platform
     default_product: Mapped[str] = mapped_column(String(40))
     currency: Mapped[str] = mapped_column(String(3))
     jurisdiction: Mapped[str] = mapped_column(String(2))
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE", server_default=text("'ACTIVE'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TenantSettings(Base):
+    """Lender-managed configuration: branding, statutory disclosures and the lender's own staff SSO.
+    Shared (not row-level secured) because branding and SSO issuers are needed before a user is authenticated."""
+
+    __tablename__ = "tenant_settings"
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    brand_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    primary_color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    support_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    support_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    website_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    grievance_officer_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    grievance_officer_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    grievance_officer_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    cooling_off_days: Mapped[int] = mapped_column(Integer, default=3)
+    regulatory_entity: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    staff_oidc_issuer: Mapped[str | None] = mapped_column(String(300), nullable=True, unique=True)
+    staff_oidc_audience: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    staff_oidc_jwks_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    staff_oidc_token_use: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    staff_oidc_required_scope: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TenantIntegration(Base):
+    """A lender's own credentials for a third-party provider. Secrets are encrypted and never returned by the API."""
+
+    __tablename__ = "tenant_integrations"
+    __table_args__ = (UniqueConstraint("tenant_id", "kind"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    kind: Mapped[str] = mapped_column(String(32))  # bureau | kyc | income | esign | enach | email | sms | malware_scan
+    provider: Mapped[str] = mapped_column(String(32))  # sandbox | http | smtp | clamav
+    mode: Mapped[str] = mapped_column(String(16), default="sandbox")  # sandbox | live
+    config_json: Mapped[str] = mapped_column(Text, default="{}")
+    secret: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_by: Mapped[str] = mapped_column(String(64))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class User(Base):
@@ -119,10 +167,40 @@ class Application(Base):
     applicant_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     # Workflow: DRAFT | INCOMPLETE | PROCESSING | NEEDS_REVIEW | COMPLETED | FAILED
     status: Mapped[str] = mapped_column(String(16), default="DRAFT")
-    input_json: Mapped[str] = mapped_column(Text)
+    input_json: Mapped[str] = mapped_column(EncryptedText)
+    selected_vehicle_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Officer review workflow: SUBMITTED | MANUAL_REVIEW_REQUESTED | DOCS_REQUESTED | OFFICER_APPROVED | OFFICER_REJECTED
+    review_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    customer_note: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    officer_notes: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     row_version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ApplicationDocument(Base):
+    __tablename__ = "application_documents"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "application_id"], ["applications.tenant_id", "applications.id"]),
+        Index("ix_application_documents_tenant_app", "tenant_id", "application_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    application_id: Mapped[str] = mapped_column(String(32))
+    doc_type: Mapped[str] = mapped_column(String(32))
+    filename: Mapped[str] = mapped_column(String(120))
+    mime_type: Mapped[str] = mapped_column(String(40))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    storage_key: Mapped[str] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(20), default="PENDING")
+    reviewer_note: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    uploaded_by: Mapped[str] = mapped_column(String(64))
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Decision(Base):
@@ -141,7 +219,7 @@ class Decision(Base):
     status: Mapped[str] = mapped_column(String(16))
     outcome: Mapped[str | None] = mapped_column(String(16), nullable=True)
     eligible_principal: Mapped[str | None] = mapped_column(String(24), nullable=True)
-    snapshot_json: Mapped[str] = mapped_column(Text)
+    snapshot_json: Mapped[str] = mapped_column(EncryptedText)
     result_sha256: Mapped[str] = mapped_column(String(64))
     engine_version: Mapped[str] = mapped_column(String(16))
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -273,3 +351,169 @@ class PolicyChunk(Base):
     section: Mapped[str | None] = mapped_column(String(32), nullable=True)
     text: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(String(64))
+
+
+class CustomerOtp(Base):
+    """One-time passcode challenge. Only salted hashes of the email and code are stored."""
+
+    __tablename__ = "customer_otps"
+    __table_args__ = (Index("ix_customer_otps_lookup", "tenant_id", "email_sha256", "created_at"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    email_sha256: Mapped[str] = mapped_column(String(64))
+    code_sha256: Mapped[str] = mapped_column(String(64))
+    salt: Mapped[str] = mapped_column(String(32))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CustomerSession(Base):
+    """Opaque customer session; only the SHA-256 of the bearer token is stored. Looked up before a tenant is known,
+    so it is a shared table (not row-level secured); the token itself is the credential."""
+
+    __tablename__ = "customer_sessions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Consent(Base):
+    """Consent ledger (DPDP Act / RBI digital lending): what the customer agreed to, which text version, and when."""
+
+    __tablename__ = "consents"
+    __table_args__ = (Index("ix_consents_tenant_user", "tenant_id", "user_id", "purpose", "created_at"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    user_id: Mapped[str] = mapped_column(String(64))
+    application_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(32))
+    text_version: Mapped[str] = mapped_column(String(16))
+    text_sha256: Mapped[str] = mapped_column(String(64))
+    channel: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DataSubjectRequest(Base):
+    __tablename__ = "data_subject_requests"
+    __table_args__ = (Index("ix_dsr_tenant_status", "tenant_id", "status", "created_at"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    user_id: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(16))  # ERASURE | ACCESS
+    # RECEIVED | APPROVED | COMPLETED | RETAINED_LEGAL_OBLIGATION | REJECTED
+    status: Mapped[str] = mapped_column(String(32), default="RECEIVED")
+    reason: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Verification(Base):
+    """Result of an external check (credit bureau, KYC, income). Raw provider payloads are encrypted."""
+
+    __tablename__ = "verifications"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "application_id"], ["applications.tenant_id", "applications.id"]),
+        Index("ix_verifications_tenant_app", "tenant_id", "application_id", "kind", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    application_id: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16))  # BUREAU | KYC | INCOME
+    provider: Mapped[str] = mapped_column(String(32))
+    mode: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))  # VERIFIED | MISMATCH | FAILED
+    reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    result_json: Mapped[str] = mapped_column(EncryptedText)
+    consent_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_tenant_created", "tenant_id", "created_at"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    user_id: Mapped[str] = mapped_column(String(64))
+    channel: Mapped[str] = mapped_column(String(16))
+    template: Mapped[str] = mapped_column(String(48))
+    recipient: Mapped[str] = mapped_column(EncryptedText)
+    status: Mapped[str] = mapped_column(String(16))  # SENT | FAILED | SKIPPED
+    provider: Mapped[str] = mapped_column(String(32))
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LoanContract(Base):
+    """Post-sanction lifecycle: KFS, loan agreement, e-sign, e-NACH mandate and disbursement status."""
+
+    __tablename__ = "loan_contracts"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "application_id"], ["applications.tenant_id", "applications.id"]),
+        UniqueConstraint("tenant_id", "application_id"),
+    )
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    application_id: Mapped[str] = mapped_column(String(32))
+    decision_id: Mapped[str] = mapped_column(String(32))
+    kfs_json: Mapped[str] = mapped_column(EncryptedText)
+    agreement_sha256: Mapped[str] = mapped_column(String(64))
+    agreement_key: Mapped[str] = mapped_column(String(200))
+    # NOT_STARTED | PENDING | SIGNED | FAILED
+    esign_status: Mapped[str] = mapped_column(String(16), default="NOT_STARTED")
+    esign_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    esign_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    esign_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # NOT_STARTED | PENDING | ACTIVE | FAILED
+    mandate_status: Mapped[str] = mapped_column(String(16), default="NOT_STARTED")
+    mandate_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    mandate_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    mandate_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    mandate_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # NOT_READY | READY | DISBURSED | CANCELLED
+    disbursement_status: Mapped[str] = mapped_column(String(16), default="NOT_READY")
+    disbursement_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    disbursed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ModelVersion(Base):
+    """A lender's own credit-risk model. Maker-checker: the trainer cannot approve; only one ACTIVE per tenant."""
+
+    __tablename__ = "model_versions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "version"),
+        Index("ix_model_versions_tenant_status", "tenant_id", "status"),
+    )
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    name: Mapped[str] = mapped_column(String(64))
+    version: Mapped[str] = mapped_column(String(32))
+    # TRAINING | FAILED | PENDING_APPROVAL | APPROVED | REJECTED | ACTIVE | RETIRED
+    status: Mapped[str] = mapped_column(String(20))
+    dataset_sha256: Mapped[str] = mapped_column(String(64))
+    dataset_key: Mapped[str] = mapped_column(String(200))
+    artifact_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    artifact_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    card_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    report_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
