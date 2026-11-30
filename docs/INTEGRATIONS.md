@@ -31,6 +31,8 @@ Email may also use `smtp`, and malware scanning may use `clamav` (clamd `INSTREA
 | `esign/requests`       | `{contract_reference, document_sha256, signer: {name, email}, callback_url}`                        | `{reference, signing_url}`                                                                                                  |
 | `enach/mandates`       | `{contract_reference, max_amount, frequency: "monthly", customer: {name, email}, callback_url}`     | `{reference, authorisation_url}`                                                                                            |
 | `notifications`        | `{channel: email or sms, to, subject, body}`                                                        | `{reference}`                                                                                                               |
+| `messages` (`whatsapp`)| `{to, body}`                                                                                        | `{reference}`                                                                                                               |
+| `leads` (`crm_webhook`)| `{event: "lead.prequalified", lead_id, tenant_id, buyer, prequalification, deal_jacket}`            | `{id or reference}`                                                                                                         |
 | `scan`                 | `{content_base64, sha256}`                                                                          | `{clean: true or false, signature}`                                                                                         |
 
 `consent_reference` is the id of the customer's recorded consent. Keep it with the bureau enquiry or the Account

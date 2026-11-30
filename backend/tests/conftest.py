@@ -112,6 +112,14 @@ class StubDocumentAI:
             raise DocumentAIUnavailable("stub outage")
         return copy.deepcopy(self.candidate)
 
+    def extract_rival_quote(self, data: bytes, mime_type: str) -> dict[str, Any]:
+        self.calls.append("extract_rival_quote")
+        raise DocumentAIUnavailable("stub outage")
+
+    def extract_income_statement(self, data: bytes, mime_type: str) -> dict[str, Any]:
+        self.calls.append("extract_income_statement")
+        raise DocumentAIUnavailable("stub outage")
+
 
 @pytest.fixture()
 def document_ai() -> StubDocumentAI:

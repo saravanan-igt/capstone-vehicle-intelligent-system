@@ -9,11 +9,23 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' http: https:",
   "frame-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
+  "object-src 'none'",
+].join("; ");
+
+const embedCsp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' http: https:",
+  "frame-ancestors *",
+  "base-uri 'self'",
   "object-src 'none'",
 ].join("; ");
 
@@ -41,6 +53,13 @@ const nextConfig: NextConfig = {
                   value: "max-age=63072000; includeSubDomains",
                 },
               ]),
+        ],
+      },
+      {
+        // Embeddable dealer/broker pre-qualification widget can be framed on external dealer websites.
+        source: "/embed/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: embedCsp },
         ],
       },
       {

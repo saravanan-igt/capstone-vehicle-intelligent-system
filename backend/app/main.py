@@ -18,6 +18,7 @@ from app.api.customer import router as customer_router
 from app.api.events import router as events_router
 from app.api.lending import router as lending_router
 from app.api.models_api import router as models_router
+from app.api.saas_api import router as saas_router
 from app.api.v1 import router
 from app.application.errors import AppError
 from app.bootstrap import configure_runtime, store_from_settings
@@ -144,10 +145,11 @@ def create_app(settings: Settings | None = None, explainer: Explainer | None = N
         response.headers["X-Correlation-Id"] = cid
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers.setdefault("Cache-Control", "no-store")
-        response.headers["X-Frame-Options"] = "DENY"
+        if not route.startswith("/v1/widget"):
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Cross-Origin-Resource-Policy"] = "same-site"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        response.headers["Cross-Origin-Resource-Policy"] = "same-site"
         if not route.startswith(("/docs", "/redoc")):
             response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         if not settings.is_development:
@@ -191,6 +193,7 @@ def create_app(settings: Settings | None = None, explainer: Explainer | None = N
     app.include_router(admin_router)
     app.include_router(lending_router)
     app.include_router(models_router)
+    app.include_router(saas_router)
     app.include_router(events_router)
     app.include_router(brief_router)
     return app

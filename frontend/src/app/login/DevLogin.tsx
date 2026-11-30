@@ -34,7 +34,25 @@ const DEMO_USERS = [
     id: "u-lena",
     name: "Lena Officer",
     role: "Loan officer + policy admin",
-    tenant: "Southbay Motor Credit",
+    tenant: "Southbay Motor Credit (India)",
+  },
+  {
+    id: "u-oliver",
+    name: "Oliver UK Broker",
+    role: "Auto broker + admin (PCP / HP · GBP)",
+    tenant: "Thames Motor Finance UK",
+  },
+  {
+    id: "u-tariq",
+    name: "Tariq UAE Advisor",
+    role: "Dealer F&I + admin (Murabaha · AED)",
+    tenant: "Gulf Crescent Auto UAE",
+  },
+  {
+    id: "u-chloe",
+    name: "Chloe AU Fleet Broker",
+    role: "EV & Novated Lease broker (AUD)",
+    tenant: "Southern Cross Fleet AU",
   },
   {
     id: "u-vera",
@@ -68,7 +86,7 @@ export default function DevLogin() {
       } | null;
       setError(
         body?.error?.message ??
-          "Sign-in failed. Is the backend running on BACKEND_URL?",
+        "Sign-in failed. Is the backend running on BACKEND_URL?",
       );
       return;
     }

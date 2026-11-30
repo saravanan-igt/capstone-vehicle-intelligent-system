@@ -45,6 +45,20 @@ const GROUPS: { title: string; hint: string; fields: Field[] }[] = [
       { key: "staff_oidc_required_scope", label: "Required scope (optional)" },
     ],
   },
+  {
+    title: "Global SaaS Embed Widget, White-Label & WhatsApp",
+    hint:
+      "Paste the 5-minute <script> snippet onto any dealership or auto-broker website. Configure custom domain, " +
+      "allowed CORS origins, WhatsApp continuation number, and default regional financing structure.",
+    fields: [
+      { key: "widget_public_key", label: "Widget public key (e.g. wk_dealer_123)" },
+      { key: "custom_domain", label: "White-label custom domain" },
+      { key: "widget_allowed_origins", label: "Allowed embed origins (comma-separated, blank = any)" },
+      { key: "whatsapp_number", label: "WhatsApp Business number (+country...)" },
+      { key: "default_locale", label: "Default locale (en-GB, en-US, en-AE, en-AU, en-IN)" },
+      { key: "default_financing_structure", label: "Default structure (standard_loan, uk_pcp, uae_murabaha, au_novated)" },
+    ],
+  },
 ];
 
 export default function LenderSettingsPage() {
@@ -53,6 +67,20 @@ export default function LenderSettingsPage() {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
   const [saved, setSaved] = useState(false);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+
+  async function startBilling(plan: "starter" | "pro" | "enterprise", provider: "paddle" | "lemonsqueezy") {
+    setSaveError(null);
+    try {
+      const res = await api<{ checkout_url: string }>("v1/saas/billing/checkout", {
+        method: "POST",
+        json: { plan, provider },
+      });
+      setCheckoutUrl(res.checkout_url);
+    } catch (err) {
+      setSaveError(err instanceof ApiError ? err : null);
+    }
+  }
 
   useEffect(() => {
     if (!data) return;
@@ -126,6 +154,61 @@ export default function LenderSettingsPage() {
               <button className="btn primary" type="submit" disabled={busy}>
                 {busy ? "Saving…" : "Save settings"}
               </button>
+              {data.widget_public_key && (
+                <a
+                  href={`/embed/${data.widget_public_key}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn ghost"
+                >
+                  Open Live Widget Preview
+                </a>
+              )}
+            </div>
+            {data.widget_public_key && (
+              <div className="card mt">
+                <div className="card-title">
+                  <h2>5-Minute Website Embed Snippet</h2>
+                  <span className="sub">Copy &amp; paste before &lt;/body&gt; on any dealer site</span>
+                </div>
+                <pre className="mono small" style={{ overflowX: "auto", margin: 0 }}>
+                  {`<script src="http://localhost:8000/v1/widget/${data.widget_public_key}/embed.js" data-ui-origin="http://localhost:3000" async></script>`}
+                </pre>
+              </div>
+            )}
+            <div className="card mt">
+              <div className="card-title">
+                <h2>
+                  SaaS Subscription &amp; Global Tax Billing{" "}
+                  <span className="sub">
+                    Merchant of Record (Paddle / Lemon Squeezy) · Current: {data.subscription_plan ?? "starter"} (
+                    {data.subscription_status ?? "TRIALING"})
+                  </span>
+                </h2>
+              </div>
+              <p className="small muted" style={{ marginTop: 0 }}>
+                Global VAT / GST / US Sales Tax is handled automatically via Merchant-of-Record checkout and signed
+                webhooks.
+              </p>
+              <div className="btn-row" style={{ flexWrap: "wrap" }}>
+                <button type="button" className="btn ghost" onClick={() => void startBilling("starter", "paddle")}>
+                  Starter ($79/mo · Paddle)
+                </button>
+                <button type="button" className="btn primary" onClick={() => void startBilling("pro", "paddle")}>
+                  Broker &amp; Dealer Pro ($199/mo · Paddle)
+                </button>
+                <button type="button" className="btn ghost" onClick={() => void startBilling("pro", "lemonsqueezy")}>
+                  Broker &amp; Dealer Pro ($199/mo · Lemon Squeezy)
+                </button>
+                <button type="button" className="btn ghost" onClick={() => void startBilling("enterprise", "paddle")}>
+                  Fleet Group ($499/mo · Paddle)
+                </button>
+              </div>
+              {checkoutUrl && (
+                <div className="notice info" style={{ marginTop: 10 }}>
+                  Checkout session ready: <span className="mono">{checkoutUrl}</span>
+                </div>
+              )}
             </div>
           </form>
         )}

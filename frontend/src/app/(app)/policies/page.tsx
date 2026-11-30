@@ -37,7 +37,47 @@ export default function PoliciesPage() {
   const [apiError, setApiError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [docBusy, setDocBusy] = useState(false);
+  const [showNoCode, setShowNoCode] = useState(false);
+  const [ncCode, setNcCode] = useState("BROKER-TIER-A");
+  const [ncVersion, setNcVersion] = useState("2026.2");
+  const [ncMinScore, setNcMinScore] = useState("640");
+  const [ncMinIncome, setNcMinIncome] = useState("2500");
+  const [ncMaxDti, setNcMaxDti] = useState("0.45");
+  const [ncMaxLtv, setNcMaxLtv] = useState("0.90");
+  const [ncRatePrime, setNcRatePrime] = useState("0.069");
+  const [ncRateStd, setNcRateStd] = useState("0.095");
+  const [ncPublish, setNcPublish] = useState(true);
   const canWrite = me?.permissions.includes("policy:write");
+
+  async function createNoCodePolicy(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setApiError(null);
+    try {
+      await api<PolicySummary>("v1/saas/policies/nocode", {
+        method: "POST",
+        json: {
+          policy_code: ncCode,
+          version: ncVersion,
+          min_credit_score: Number(ncMinScore),
+          min_monthly_income: ncMinIncome,
+          max_dti_ratio: ncMaxDti,
+          max_ltv_ratio: ncMaxLtv,
+          rate_bands: [
+            { min_score: 740, max_score: 900, annual_rate: ncRatePrime },
+            { min_score: Number(ncMinScore), max_score: 739, annual_rate: ncRateStd },
+          ],
+          publish_immediately: ncPublish,
+        },
+      });
+      setShowNoCode(false);
+      list.reload();
+    } catch (err) {
+      setApiError(err instanceof ApiError ? err : null);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function onDocument(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -139,7 +179,73 @@ export default function PoliciesPage() {
                   disabled={busy || docBusy}
                 />
               </label>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setShowNoCode((v) => !v)}
+              >
+                <Icon name="settings" width={14} />
+                {showNoCode ? "Hide No-Code Builder" : "No-Code Rate-Sheet Builder"}
+              </button>
             </div>
+            {showNoCode && (
+              <form
+                onSubmit={createNoCodePolicy}
+                style={{
+                  marginTop: 14,
+                  paddingTop: 14,
+                  borderTop: "1px solid #e5e9f2",
+                }}
+              >
+                <div className="grid g-4">
+                  <div className="field">
+                    <label htmlFor="nc-code">Policy code</label>
+                    <input id="nc-code" value={ncCode} onChange={(e) => setNcCode(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="nc-ver">Version</label>
+                    <input id="nc-ver" value={ncVersion} onChange={(e) => setNcVersion(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="nc-score">Min credit score</label>
+                    <input id="nc-score" value={ncMinScore} onChange={(e) => setNcMinScore(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="nc-inc">Min monthly income</label>
+                    <input id="nc-inc" value={ncMinIncome} onChange={(e) => setNcMinIncome(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="nc-dti">Max DTI / DSR ratio (0–1)</label>
+                    <input id="nc-dti" value={ncMaxDti} onChange={(e) => setNcMaxDti(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="nc-ltv">Max LTV ratio (0–1)</label>
+                    <input id="nc-ltv" value={ncMaxLtv} onChange={(e) => setNcMaxLtv(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="nc-rp">Prime rate (740–900)</label>
+                    <input id="nc-rp" value={ncRatePrime} onChange={(e) => setNcRatePrime(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="nc-rs">Standard rate (&lt;740)</label>
+                    <input id="nc-rs" value={ncRateStd} onChange={(e) => setNcRateStd(e.target.value)} />
+                  </div>
+                </div>
+                <label className="small" style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={ncPublish}
+                    onChange={(e) => setNcPublish(e.target.checked)}
+                  />
+                  Publish immediately to live Broker Lender Matrix
+                </label>
+                <div className="btn-row" style={{ marginTop: 10 }}>
+                  <button className="btn primary" type="submit" disabled={busy}>
+                    {busy ? "Creating…" : "Create Lender Matrix Policy"}
+                  </button>
+                </div>
+              </form>
+            )}
             {uploadError && (
               <div className="notice error" style={{ marginTop: 10 }}>
                 {uploadError}

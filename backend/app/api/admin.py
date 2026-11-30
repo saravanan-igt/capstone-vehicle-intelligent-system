@@ -28,7 +28,9 @@ class ProvisionTenant(BaseModel):
     admin_name: str = Field(min_length=2, max_length=200)
     admin_oidc_issuer: str | None = Field(default=None, max_length=300)
     admin_oidc_subject: str | None = Field(default=None, max_length=255)
-    policy_template: Literal["standard", "prime"] | None = None
+    policy_template: Literal["standard", "prime", "uk_pcp", "uae_murabaha", "au_novated"] | None = None
+    default_locale: str | None = Field(default=None, max_length=16)
+    default_financing_structure: str | None = Field(default=None, max_length=32)
 
 
 class TenantStatus(BaseModel):
@@ -54,6 +56,15 @@ class SettingsUpdate(BaseModel):
     staff_oidc_jwks_url: str | None = Field(default=None, max_length=500)
     staff_oidc_token_use: str | None = Field(default=None, max_length=20)
     staff_oidc_required_scope: str | None = Field(default=None, max_length=100)
+    custom_domain: str | None = Field(default=None, max_length=255)
+    widget_public_key: str | None = Field(default=None, max_length=64)
+    widget_allowed_origins: str | None = Field(default=None, max_length=2000)
+    whatsapp_number: str | None = Field(default=None, max_length=32)
+    default_locale: str | None = Field(default=None, max_length=16)
+    default_financing_structure: Literal[
+        "standard_loan", "uk_hp", "uk_pcp", "uae_murabaha", "au_chattel", "au_novated"
+    ] | None = None
+    subscription_plan: Literal["starter", "pro", "enterprise"] | None = None
 
 
 class StaffInvite(BaseModel):

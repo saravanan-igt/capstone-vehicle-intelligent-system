@@ -26,12 +26,15 @@ PROVIDERS: dict[str, tuple[str, ...]] = {
     "enach": ("sandbox", "http"),
     "email": ("sandbox", "smtp", "http"),
     "sms": ("sandbox", "http"),
+    "whatsapp": ("sandbox", "http"),
+    "crm_webhook": ("sandbox", "http"),
+    "billing_mor": ("sandbox", "http"),
     "malware_scan": ("sandbox", "clamav", "http"),
 }
 # Non-secret configuration keys accepted per provider (secrets go in the encrypted `secret` field).
 CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "sandbox": (),
-    "http": ("url", "timeout_seconds", "sender"),
+    "http": ("url", "timeout_seconds", "sender", "checkout_url", "crm_name"),
     "smtp": ("host", "port", "username", "from", "starttls"),
     "clamav": ("host", "port"),
 }

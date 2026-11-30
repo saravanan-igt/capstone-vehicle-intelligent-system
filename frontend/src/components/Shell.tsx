@@ -29,6 +29,18 @@ const NAV: { section: string; items: NavItem[] }[] = [
     items: [
       { href: "/", label: "Dashboard", icon: "dashboard" },
       {
+        href: "/advisor",
+        label: "AI Financing Copilot",
+        icon: "sparkle",
+        perm: "vehicle:read",
+      },
+      {
+        href: "/leads",
+        label: "Widget Leads & CRM",
+        icon: "bag",
+        perm: "application:read_all",
+      },
+      {
         href: "/applications/new",
         label: "New Application",
         icon: "form",

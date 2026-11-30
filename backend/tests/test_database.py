@@ -44,8 +44,9 @@ def test_legacy_create_all_database_is_stamped_and_upgraded(tmp_path: Path) -> N
         tables = set(inspect(conn).get_table_names())
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
     engine.dispose()
-    assert {"user_identities", "outbox_events", "application_documents", "loan_contracts", "model_versions"} <= tables
-    assert version == "0007_production_readiness"
+    assert {"user_identities", "outbox_events", "application_documents", "loan_contracts", "model_versions",
+            "widget_leads"} <= tables
+    assert version == "0008_global_saas_platform"
 
 
 def test_upgrade_keeps_existing_lender_data(tmp_path: Path) -> None:

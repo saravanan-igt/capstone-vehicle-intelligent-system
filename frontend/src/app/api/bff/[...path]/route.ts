@@ -7,7 +7,7 @@ import { accessTokenFor, AUTH_MODE, SESSION_COOKIE } from "@/lib/server/oidc";
 // HttpOnly session cookie (OIDC session id, or the dev demo cookie when AUTH_MODE=dev).
 const BACKEND = process.env.BACKEND_URL ?? "http://localhost:8000";
 const SECRET = process.env.DEV_BFF_SHARED_SECRET ?? "local-dev-only";
-const ALLOWED_PATH = /^v1(\/[A-Za-z0-9_\-]+)*$/;
+const ALLOWED_PATH = /^v1(\/[A-Za-z0-9_\-.]+)*$/;
 const FORWARD_HEADERS = [
   "content-type",
   "idempotency-key",

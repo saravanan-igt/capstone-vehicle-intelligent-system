@@ -68,6 +68,19 @@ class TenantSettings(Base):
     staff_oidc_jwks_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     staff_oidc_token_use: Mapped[str | None] = mapped_column(String(20), nullable=True)
     staff_oidc_required_scope: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    custom_domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    widget_public_key: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    widget_allowed_origins: Mapped[str | None] = mapped_column(Text, nullable=True)
+    whatsapp_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    default_locale: Mapped[str] = mapped_column(String(16), default="en-IN", server_default=text("'en-IN'"))
+    default_financing_structure: Mapped[str] = mapped_column(
+        String(32), default="standard_loan", server_default=text("'standard_loan'")
+    )
+    subscription_plan: Mapped[str] = mapped_column(String(24), default="starter", server_default=text("'starter'"))
+    subscription_status: Mapped[str] = mapped_column(String(24), default="TRIALING", server_default=text("'TRIALING'"))
+    billing_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    billing_customer_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    billing_subscription_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -517,3 +530,36 @@ class ModelVersion(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WidgetLead(Base):
+    """Pre-qualified buyer lead captured from the embeddable dealer/broker widget, with Zero-PII Deal Jacket,
+    WhatsApp continuation token, and CRM webhook delivery tracking."""
+
+    __tablename__ = "widget_leads"
+    __table_args__ = (
+        Index("ix_widget_leads_tenant_created", "tenant_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    source: Mapped[str] = mapped_column(String(32), default="widget")  # widget | whatsapp | quote_check
+    status: Mapped[str] = mapped_column(String(24), default="NEW")  # NEW | CONTACTED | QUALIFIED | CONVERTED
+    buyer_name: Mapped[str] = mapped_column(EncryptedText)
+    buyer_email: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    buyer_phone: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    preferred_channel: Mapped[str] = mapped_column(String(16), default="email")  # email | whatsapp
+    consent_version: Mapped[str] = mapped_column(String(16))
+    consent_sha256: Mapped[str] = mapped_column(String(64))
+    financing_structure: Mapped[str] = mapped_column(String(32), default="standard_loan")
+    prequal_outcome: Mapped[str] = mapped_column(String(24))
+    eligible_principal: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    monthly_payment: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    currency: Mapped[str] = mapped_column(String(3))
+    selected_vehicle_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    summary_json: Mapped[str] = mapped_column(EncryptedText)
+    deal_jacket_json: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    whatsapp_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    crm_sync_status: Mapped[str] = mapped_column(String(20), default="NOT_CONFIGURED")
+    crm_sync_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -435,7 +435,178 @@ export interface TenantSettings {
   staff_oidc_jwks_url: string | null;
   staff_oidc_token_use: string | null;
   staff_oidc_required_scope: string | null;
+  custom_domain?: string | null;
+  widget_public_key?: string | null;
+  widget_allowed_origins?: string | null;
+  whatsapp_number?: string | null;
+  default_locale?: string | null;
+  default_financing_structure?: FinancingStructure | null;
+  subscription_plan?: string | null;
+  subscription_status?: string | null;
+  billing_provider?: string | null;
   updated_at: string | null;
+}
+
+export type FinancingStructure =
+  | "standard_loan"
+  | "uk_hp"
+  | "uk_pcp"
+  | "uae_murabaha"
+  | "au_chattel"
+  | "au_novated";
+
+export interface StructureQuote {
+  structure: FinancingStructure;
+  label: string;
+  vehicle_price: string;
+  down_payment: string;
+  financed_principal: string;
+  annual_rate: string;
+  apr_percent: string;
+  tenure_months: number;
+  monthly_payment: string;
+  balloon_amount: string;
+  upfront_fees: string;
+  total_payable: string;
+  total_cost_of_credit: string;
+  tax_saving_monthly: string;
+  effective_monthly_out_of_pocket: string;
+  explanation: string;
+}
+
+export interface RescuePath {
+  id: string;
+  title: string;
+  action: string;
+  monthly_payment: string | null;
+  loan_amount: string | null;
+  balloon_amount?: string | null;
+  vehicle_id?: string;
+  vehicle_name?: string;
+  vehicle_price?: string;
+  tenure_months: number;
+  extra_down_payment: string;
+  structure: FinancingStructure;
+  citations: string[];
+}
+
+export interface LenderMatch {
+  policy_version_id: string;
+  policy_code: string;
+  version: string;
+  lender_name: string;
+  product: string;
+  currency: string;
+  outcome: string;
+  eligible_principal: string | null;
+  annual_rate: string | null;
+  apr_percent: string | null;
+  monthly_payment: string | null;
+  processing_fee: string | null;
+  failed_rules: {
+    rule_id: string;
+    clause_id: string;
+    reason: string;
+    observed: string;
+    required: string;
+  }[];
+  citations: string[];
+}
+
+export interface SaasSimulation {
+  currency: string;
+  jurisdiction: string;
+  selected_structure: StructureQuote;
+  structure_comparison: StructureQuote[];
+  approval_rescue: {
+    currency: string;
+    policy_code: string;
+    baseline_outcome: string;
+    baseline_eligible_principal: string | null;
+    available_monthly_budget: string;
+    borrowing_capacity_now: string;
+    target_vehicle_price: string;
+    annual_rate: string;
+    reason_codes: string[];
+    paths: RescuePath[];
+  };
+  lender_matrix: {
+    evaluated_policies: number;
+    qualified_count: number;
+    best_match: LenderMatch | null;
+    matches: LenderMatch[];
+  };
+  ev_true_cost: Record<string, string> | null;
+  indicative_disclaimer: string;
+}
+
+export interface RivalQuoteAnalysis {
+  currency: string;
+  policy_code: string;
+  lender_name: string;
+  financed_amount: string;
+  tenure_months: number;
+  rival: {
+    apr_percent: string;
+    monthly_payment: string;
+    expected_unpacked_payment: string;
+    upfront_fees: string;
+    financed_addons: string;
+    total_payable: string;
+  };
+  our_offer: {
+    nominal_rate_percent: string;
+    apr_percent: string;
+    monthly_payment: string;
+    upfront_fees: string;
+    total_payable: string;
+  };
+  monthly_savings: string;
+  total_savings: string;
+  can_beat: boolean;
+  red_flags: string[];
+  pii_redacted: string[];
+}
+
+export interface DealJacket {
+  deal_jacket_version: string;
+  zero_pii_storage: boolean;
+  raw_document_retained: boolean;
+  extraction_mode: string;
+  pii_redacted_types: string[];
+  verified_summary: {
+    gross_monthly_income: string;
+    net_monthly_income: string;
+    recurring_monthly_obligations: string;
+    pre_loan_dti_percent: string;
+    months_covered: number;
+    employment_category: string;
+  };
+  digest_sha256: string;
+}
+
+export interface WidgetLead {
+  id: string;
+  source: string;
+  status: "NEW" | "CONTACTED" | "QUALIFIED" | "CONVERTED";
+  buyer_name: string;
+  buyer_email: string | null;
+  buyer_phone: string | null;
+  preferred_channel: "email" | "whatsapp";
+  financing_structure: FinancingStructure;
+  prequal_outcome: string;
+  eligible_principal: string | null;
+  monthly_payment: string | null;
+  currency: string;
+  selected_vehicle_id: string | null;
+  crm_sync_status: string;
+  crm_sync_reference: string | null;
+  whatsapp_token: string | null;
+  whatsapp_url?: string | null;
+  whatsapp_delivery?: string | null;
+  deal_jacket: DealJacket | null;
+  summary: SaasSimulation;
+  created_at: string;
 }
 
 export interface StaffUser {

@@ -1,0 +1,51 @@
+{
+  "schema_version": "1",
+  "policy_code": "UK-AUTO-PCP",
+  "version": "2026.1",
+  "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+  "product": "new-car-fixed",
+  "currency": "GBP",
+  "jurisdiction": "GB",
+  "effective_from": "2026-01-01",
+  "effective_to": null,
+  "source_document": "data/documents/policy/UK-AUTO-PCP-2026.1.md",
+  "synthetic": true,
+  "clauses": [
+    {"id": "UK-1.1", "section": "1.1", "page": 1, "title": "Scope", "text": "Synthetic UK FCA-aligned auto finance policy supporting Hire Purchase (HP) and Personal Contract Purchase (PCP) structures in GBP."},
+    {"id": "UK-2.1", "section": "2.1", "page": 1, "title": "Credit score", "text": "Applicants require a credit score of at least 620 from EXPERIAN, EQUIFAX or TRANSUNION."},
+    {"id": "UK-2.2", "section": "2.2", "page": 1, "title": "Income", "text": "Net qualifying monthly income must be at least GBP 1,800."},
+    {"id": "UK-2.3", "section": "2.3", "page": 1, "title": "Employment", "text": "Salaried applicants require 3 months in employment; self-employed applicants require 12 months of trading accounts."},
+    {"id": "UK-2.4", "section": "2.4", "page": 1, "title": "Active credit commitments", "text": "Applicants may hold at most 4 active credit agreements."},
+    {"id": "UK-3.1", "section": "3.1", "page": 2, "title": "Debt-to-income limit", "text": "Total monthly debt commitments including the proposed payment must not exceed 45% of qualifying monthly income."},
+    {"id": "UK-3.2", "section": "3.2", "page": 2, "title": "APR tiers", "text": "Fixed nominal annual rate compounded monthly: 740 to 900 at 6.9%; 680 to 739 at 8.9%; 620 to 679 at 11.9%."},
+    {"id": "UK-3.3", "section": "3.3", "page": 2, "title": "Term", "text": "Agreement term must be between 24 and 60 months."},
+    {"id": "UK-3.4", "section": "3.4", "page": 2, "title": "Amount financed", "text": "Principal must be between GBP 3,000 and GBP 75,000."},
+    {"id": "UK-3.5", "section": "3.5", "page": 2, "title": "Loan-to-value", "text": "Advance must not exceed 90% of on-the-road price."},
+    {"id": "UK-3.6", "section": "3.6", "page": 2, "title": "Arrangement fee", "text": "Document/option fee of 0.5% of advance, minimum GBP 99, maximum GBP 299, payable upfront."},
+    {"id": "UK-4.1", "section": "4.1", "page": 2, "title": "Vehicles", "text": "Commercial vans excluded; vehicle quotations older than 90 days require dealer re-confirmation."},
+    {"id": "UK-4.2", "section": "4.2", "page": 2, "title": "Rounding", "text": "Monthly instalments rounded to GBP 0.01; maximum advance floored to GBP 100."}
+  ],
+  "rules": {
+    "credit_score": {"clause": "UK-2.1", "min_score": 620, "accepted_providers": ["EXPERIAN", "EQUIFAX", "TRANSUNION", "CIBIL"]},
+    "income": {"clause": "UK-2.2", "min_monthly_income": "1800"},
+    "employment": {"clause": "UK-2.3", "allowed_categories": ["salaried", "self_employed"], "min_months": {"salaried": 3, "self_employed": 12}},
+    "debt_service": {"clause": "UK-3.1", "max_ratio": "0.45"},
+    "interest_rate": {
+      "clause": "UK-3.2",
+      "basis": "nominal_annual_monthly_compounding",
+      "bands": [
+        {"min_score": 740, "max_score": 900, "annual_rate": "0.069"},
+        {"min_score": 680, "max_score": 739, "annual_rate": "0.089"},
+        {"min_score": 620, "max_score": 679, "annual_rate": "0.119"}
+      ]
+    },
+    "tenure": {"clause": "UK-3.3", "min_months": 24, "max_months": 60},
+    "principal": {"clause": "UK-3.4", "min_amount": "3000", "max_amount": "75000"},
+    "ltv": {"clause": "UK-3.5", "max_ratio": "0.90", "basis": "on_road_price"},
+    "processing_fee": {"clause": "UK-3.6", "rate": "0.005", "min_amount": "99", "max_amount": "299", "financed": false},
+    "vehicle": {"clause": "UK-4.1", "excluded_categories": ["commercial"], "max_price_age_days": 90},
+    "rounding": {"clause": "UK-4.2", "emi_step": "0.01", "principal_step": "100"},
+    "active_loans": {"clause": "UK-2.4", "max_active_loans": 4},
+    "credit_risk": null
+  }
+}

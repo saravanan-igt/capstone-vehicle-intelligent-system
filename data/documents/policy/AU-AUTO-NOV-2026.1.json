@@ -1,0 +1,51 @@
+{
+  "schema_version": "1",
+  "policy_code": "AU-AUTO-NOV",
+  "version": "2026.1",
+  "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+  "product": "new-car-fixed",
+  "currency": "AUD",
+  "jurisdiction": "AU",
+  "effective_from": "2026-01-01",
+  "effective_to": null,
+  "source_document": "data/documents/policy/AU-AUTO-NOV-2026.1.md",
+  "synthetic": true,
+  "clauses": [
+    {"id": "AU-1.1", "section": "1.1", "page": 1, "title": "Scope", "text": "Synthetic Australian NCCP-aligned vehicle finance policy supporting Chattel Mortgages, Consumer Loans and Novated Leases in AUD."},
+    {"id": "AU-2.1", "section": "2.1", "page": 1, "title": "Credit bureau", "text": "Minimum Equifax/Experian/Illion score of 630."},
+    {"id": "AU-2.2", "section": "2.2", "page": 1, "title": "Income", "text": "Minimum gross monthly income of AUD 3,800."},
+    {"id": "AU-2.3", "section": "2.3", "page": 1, "title": "Employment", "text": "Salaried 3 months; self-employed ABN active 18 months."},
+    {"id": "AU-2.4", "section": "2.4", "page": 1, "title": "Active loans", "text": "Up to 4 active credit facilities."},
+    {"id": "AU-3.1", "section": "3.1", "page": 2, "title": "Debt-to-income", "text": "Total monthly credit commitments must not exceed 42% of monthly income."},
+    {"id": "AU-3.2", "section": "3.2", "page": 2, "title": "Comparison rate bands", "text": "Fixed annual rate: 750 to 900 at 6.49%; 680 to 749 at 8.29%; 630 to 679 at 10.99%."},
+    {"id": "AU-3.3", "section": "3.3", "page": 2, "title": "Term", "text": "12 to 60 months."},
+    {"id": "AU-3.4", "section": "3.4", "page": 2, "title": "Loan size", "text": "AUD 5,000 to AUD 120,000."},
+    {"id": "AU-3.5", "section": "3.5", "page": 2, "title": "Maximum LTV", "text": "95% of drive-away vehicle price."},
+    {"id": "AU-3.6", "section": "3.6", "page": 2, "title": "Establishment fee", "text": "0.8% of principal, minimum AUD 295, maximum AUD 695, upfront."},
+    {"id": "AU-4.1", "section": "4.1", "page": 2, "title": "Vehicles", "text": "Heavy commercial excluded; drive-away quotes older than 90 days require dealer confirmation."},
+    {"id": "AU-4.2", "section": "4.2", "page": 2, "title": "Rounding", "text": "Repayments rounded to AUD 0.01; principal floored to AUD 100."}
+  ],
+  "rules": {
+    "credit_score": {"clause": "AU-2.1", "min_score": 630, "accepted_providers": ["EQUIFAX", "EXPERIAN", "ILLION", "CIBIL"]},
+    "income": {"clause": "AU-2.2", "min_monthly_income": "3800"},
+    "employment": {"clause": "AU-2.3", "allowed_categories": ["salaried", "self_employed"], "min_months": {"salaried": 3, "self_employed": 18}},
+    "debt_service": {"clause": "AU-3.1", "max_ratio": "0.42"},
+    "interest_rate": {
+      "clause": "AU-3.2",
+      "basis": "nominal_annual_monthly_compounding",
+      "bands": [
+        {"min_score": 750, "max_score": 900, "annual_rate": "0.0649"},
+        {"min_score": 680, "max_score": 749, "annual_rate": "0.0829"},
+        {"min_score": 630, "max_score": 679, "annual_rate": "0.1099"}
+      ]
+    },
+    "tenure": {"clause": "AU-3.3", "min_months": 12, "max_months": 60},
+    "principal": {"clause": "AU-3.4", "min_amount": "5000", "max_amount": "120000"},
+    "ltv": {"clause": "AU-3.5", "max_ratio": "0.95", "basis": "on_road_price"},
+    "processing_fee": {"clause": "AU-3.6", "rate": "0.008", "min_amount": "295", "max_amount": "695", "financed": false},
+    "vehicle": {"clause": "AU-4.1", "excluded_categories": ["commercial"], "max_price_age_days": 90},
+    "rounding": {"clause": "AU-4.2", "emi_step": "0.01", "principal_step": "100"},
+    "active_loans": {"clause": "AU-2.4", "max_active_loans": 4},
+    "credit_risk": null
+  }
+}

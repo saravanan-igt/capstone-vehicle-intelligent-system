@@ -37,8 +37,16 @@ HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 SETTINGS_FIELDS = ("brand_name", "logo_url", "primary_color", "support_email", "support_phone", "website_url",
                    "grievance_officer_name", "grievance_officer_email", "grievance_officer_phone", "cooling_off_days",
                    "regulatory_entity", "staff_oidc_issuer", "staff_oidc_audience", "staff_oidc_jwks_url",
-                   "staff_oidc_token_use", "staff_oidc_required_scope")
-POLICY_TEMPLATES = {"standard": "NW-AUTO-STD-2026.1.json", "prime": "SB-AUTO-PRIME-2026.1.json"}
+                   "staff_oidc_token_use", "staff_oidc_required_scope", "custom_domain", "widget_public_key",
+                   "widget_allowed_origins", "whatsapp_number", "default_locale", "default_financing_structure",
+                   "subscription_plan", "subscription_status", "billing_provider")
+POLICY_TEMPLATES = {
+    "standard": "NW-AUTO-STD-2026.1.json",
+    "prime": "SB-AUTO-PRIME-2026.1.json",
+    "uk_pcp": "UK-AUTO-PCP-2026.1.json",
+    "uae_murabaha": "UAE-AUTO-MUR-2026.1.json",
+    "au_novated": "AU-AUTO-NOV-2026.1.json",
+}
 
 
 def _cross_tenant_audit(session: Session, tenant_id: str, actor: str, action: str, entity_type: str,
@@ -104,6 +112,9 @@ def provision_tenant(session: Session, p: Principal, data: dict[str, Any], cid: 
     session.add(tenant)
     session.flush()
     session.add(TenantSettings(tenant_id=tenant.id, brand_name=tenant.name, cooling_off_days=3,
+                               widget_public_key=f"wk_{new_id()[:20]}",
+                               default_locale=data.get("default_locale") or "en-US",
+                               default_financing_structure=data.get("default_financing_structure") or "standard_loan",
                                regulatory_entity=data.get("regulatory_entity"), updated_by=p.user_id))
     admin = _find_or_create_staff_user(session, data["admin_email"], data["admin_name"])
     session.add(Membership(user_id=admin.id, tenant_id=tenant.id, role="tenant_admin"))

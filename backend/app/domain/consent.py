@@ -46,6 +46,14 @@ CONSENT_TEXTS: dict[str, ConsentText] = {c.purpose: c for c in (
         "communications", "2026.1", "Service communications",
         "I agree to receive service messages about this application and my loan by email or SMS.",
         "receiving status updates"),
+    ConsentText(
+        "soft_prequal", "2026.1", "Global soft pre-qualification & dealer lead handoff (GDPR / CCPA / PDPL)",
+        "I consent to the processing of my self-reported financial details to generate an indicative soft "
+        "pre-qualification estimate and to share my structured deal profile with the selected dealership or "
+        "auto broker. No hard credit inquiry is performed, no sensitive government ID (SSN / Aadhaar / NI) is "
+        "collected, and I may request erasure of my data at any time. All figures are estimates, not a binding "
+        "offer of credit.",
+        "widget pre-qualification and broker/dealer lead handoff"),
 )}
 
 

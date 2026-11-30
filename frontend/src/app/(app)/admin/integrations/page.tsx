@@ -14,11 +14,14 @@ const LABELS: Record<string, { title: string; hint: string }> = {
   enach: { title: "e-NACH", hint: "EMI auto-debit mandates" },
   email: { title: "Email", hint: "OTP codes and status notifications" },
   sms: { title: "SMS", hint: "Optional SMS notifications" },
+  whatsapp: { title: "WhatsApp Business", hint: "WhatsApp-first deal continuation & warm buyer follow-up" },
+  crm_webhook: { title: "CRM & Zapier / Make Webhook", hint: "Push pre-qualified leads to HubSpot, Salesforce, VinSolutions or DealerSocket" },
+  billing_mor: { title: "SaaS Billing (Paddle / Lemon Squeezy)", hint: "Merchant-of-Record global VAT/GST subscription checkout & signed webhooks" },
   malware_scan: { title: "Malware scanning", hint: "Scans every uploaded document (ClamAV or HTTP scanner)" },
 };
 const CONFIG_FIELDS: Record<string, string[]> = {
   sandbox: [],
-  http: ["url", "timeout_seconds", "sender"],
+  http: ["url", "timeout_seconds", "sender", "checkout_url", "crm_name"],
   smtp: ["host", "port", "username", "from"],
   clamav: ["host", "port"],
 };

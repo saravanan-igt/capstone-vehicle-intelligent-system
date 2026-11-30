@@ -226,10 +226,12 @@ def _reset_active_journey(user_id: str) -> None:
         st.session_state.pop(f"{widget_key}_{user_id}", None)
 
 
-def inr(value: Any) -> str:
+def inr(value: Any, currency: str = "INR") -> str:
     if value in (None, ""):
         return "-"
     amount = Decimal(str(value)).quantize(Decimal("1"))
+    if currency.upper() != "INR":
+        return f"{currency.upper()} {amount:,.0f}"
     digits = str(abs(amount))
     head, tail = digits[:-3], digits[-3:]
     groups = []
@@ -930,6 +932,142 @@ def _has_existing_applications() -> bool:
     return False
 
 
+def global_copilot_tab() -> None:
+    st.subheader("Global Financing Modes, Approval-Rescue & Beat My Quote")
+    st.caption(
+        "Interactive Hybrid UI: compare UK PCP/HP, UAE Islamic Murabaha, Australia Novated Lease, EV True Monthly "
+        "Cost, Approval-Rescue paths, Rival Quote Markups, and Zero-PII Income Pre-Check."
+    )
+    structures = {
+        "Standard Loan (APR / EMI)": "standard_loan",
+        "UK Personal Contract Purchase (PCP + Balloon)": "uk_pcp",
+        "UK Hire Purchase (HP)": "uk_hp",
+        "UAE Islamic Auto Finance (Murabaha)": "uae_murabaha",
+        "Australia Chattel Mortgage": "au_chattel",
+        "Australia Novated Lease (Pre-Tax Salary Packaging)": "au_novated",
+    }
+    c1, c2, c3 = st.columns(3)
+    struct_label = c1.selectbox("Financing structure", list(structures.keys()))
+    v_price = c2.slider("Vehicle price", min_value=5000, max_value=2500000, value=850000, step=5000)
+    down_pay = c3.slider("Down payment / trade-in", min_value=0, max_value=1000000, value=150000, step=5000)
+    c4, c5, c6, c7 = st.columns(4)
+    inc = c4.number_input("Monthly income", min_value=1000, value=75000, step=1000, key="gc_inc")
+    debt = c5.number_input("Existing monthly debt", min_value=0, value=10000, step=500, key="gc_debt")
+    sc = c6.slider("Credit score", min_value=300, max_value=900, value=725, key="gc_score")
+    term = c7.selectbox("Term (months)", [24, 36, 48, 60, 72], index=2, key="gc_term")
+    show_ev = st.checkbox("Include EV 'True Monthly Cost' fuel & maintenance offset", value=True, key="gc_ev")
+
+    if st.button("Run Global Structure & Approval-Rescue Simulator", type="primary"):
+        principal = max(1000, v_price - down_pay)
+        st.session_state.saas_sim = api(
+            "POST",
+            "/v1/saas/simulate",
+            json={
+                "applicant": {
+                    "income_amount": str(inc),
+                    "income_frequency": "monthly",
+                    "credit_score": int(sc),
+                    "score_provider": "EXPERIAN",
+                    "employment_category": "salaried",
+                    "employment_months": 24,
+                    "existing_monthly_obligations": str(debt),
+                    "active_loans": 1 if debt > 0 else 0,
+                    "requested_principal": str(principal),
+                    "requested_tenure_months": int(term),
+                    "down_payment_available": str(down_pay),
+                },
+                "structure": structures[struct_label],
+                "target_vehicle_price": str(v_price),
+                "include_ev_comparison": show_ev,
+            },
+        )
+    sim = st.session_state.get("saas_sim")
+    if sim:
+        cur = sim["currency"]
+        sel = sim["selected_structure"]
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Monthly out-of-pocket", inr(sel["effective_monthly_out_of_pocket"], cur))
+        m2.metric("APR", f"{sel['apr_percent']}%")
+        m3.metric("Final balloon / GFV", inr(sel["balloon_amount"], cur))
+        m4.metric("Qualified policies", f"{sim['lender_matrix']['qualified_count']}/{sim['lender_matrix']['evaluated_policies']}")
+        st.caption(sel["explanation"])
+        if sim.get("ev_true_cost"):
+            ev = sim["ev_true_cost"]
+            st.info(
+                f"EV True Monthly Cost: {inr(ev['ev_true_monthly_loan_equivalent'], cur)}/mo after subtracting "
+                f"{inr(ev['monthly_fuel_savings'], cur)} fuel + {inr(ev['monthly_maintenance_savings'], cur)} maintenance savings."
+            )
+        st.write("**Approval-Rescue Paths**")
+        for p in sim["approval_rescue"]["paths"]:
+            st.markdown(f"- **{p['title']}**: {p['action']}")
+        with st.expander("Side-by-side global structure comparison"):
+            st.dataframe(
+                pd.DataFrame([
+                    {
+                        "Structure": s["label"],
+                        "Monthly": inr(s["effective_monthly_out_of_pocket"], cur),
+                        "Balloon / GFV": inr(s["balloon_amount"], cur),
+                        "APR": f"{s['apr_percent']}%",
+                        "Total Cost of Credit": inr(s["total_cost_of_credit"], cur),
+                    }
+                    for s in sim["structure_comparison"]
+                ]),
+                hide_index=True,
+                width="stretch",
+            )
+
+    st.divider()
+    col_q, col_j = st.columns(2)
+    with col_q:
+        st.markdown("**'Beat My Quote' Rival Offer Analyzer**")
+        with st.form("beat_quote_form"):
+            rq_amt = st.number_input("Rival financed amount", min_value=1000, value=600000, step=10000)
+            rq_apr = st.number_input("Rival APR (%)", min_value=1.0, max_value=45.0, value=13.5, step=0.25)
+            rq_term = st.selectbox("Rival term (months)", [24, 36, 48, 60, 72], index=3)
+            rq_fee = st.number_input("Rival upfront fees", min_value=0, value=12000, step=500)
+            rq_add = st.number_input("Bundled add-ons (GAP / warranty)", min_value=0, value=25000, step=1000)
+            rq_sub = st.form_submit_button("Check rival quote")
+        if rq_sub:
+            bq = api(
+                "POST",
+                "/v1/saas/beat-my-quote",
+                json={
+                    "financed_amount": str(rq_amt),
+                    "rival_apr_percent": str(rq_apr),
+                    "tenure_months": int(rq_term),
+                    "rival_fees": str(rq_fee),
+                    "rival_addons": str(rq_add),
+                    "credit_score": int(sc),
+                },
+            )
+            if bq["can_beat"]:
+                st.success(
+                    f"Potential total savings: {inr(bq['total_savings'], bq['currency'])} "
+                    f"({inr(bq['monthly_savings'], bq['currency'])}/mo lower)!"
+                )
+            else:
+                st.info("Your rival quote is already competitive against published policy rates.")
+            for flag in bq["red_flags"]:
+                st.caption(f"⚠ {flag}")
+
+    with col_j:
+        st.markdown("**Zero-PII 'Deal Jacket' Income Pre-Check**")
+        st.caption("Extracts net income & DTI, scrubs SSN/Aadhaar/PAN/account numbers, and discards the raw file.")
+        dj_file = st.file_uploader("Pay stub or bank statement", type=["pdf", "png", "jpg", "jpeg", "txt"], key="dj_up")
+        if st.button("Build Zero-PII Deal Jacket") and dj_file is not None:
+            dj = api(
+                "POST",
+                "/v1/saas/deal-jacket",
+                content=dj_file.getvalue(),
+                headers={"Content-Type": dj_file.type or "text/plain"},
+            )
+            vs = dj["verified_summary"]
+            st.success(
+                f"Verified net income: {vs['net_monthly_income']} · Pre-loan DTI: {vs['pre_loan_dti_percent']}% · "
+                f"Raw file retained: {dj['raw_document_retained']} · Scrubbed: {', '.join(dj['pii_redacted_types']) or 'none'}"
+            )
+
+
 def main() -> None:
     if not header():
         st.title("Finance your next car")
@@ -937,7 +1075,8 @@ def main() -> None:
                  "vehicle and apply - all online. Sign in with your email using the panel on the left.")
         return
     tabs = st.tabs(
-        ["Eligibility", "Loan amount", "Vehicles", "Vehicle details", "Explanation", "My applications"],
+        ["Eligibility", "Loan amount", "Vehicles", "Vehicle details", "Explanation", "My applications",
+         "Global Modes & Rescue"],
         key=f"main_tabs_{st.session_state.get('tabs_epoch', 0)}",
     )
     with tabs[0]:
@@ -985,6 +1124,8 @@ def main() -> None:
             my_applications_tab()
         else:
             st.info("Check eligibility first to start and track your applications.")
+    with tabs[6]:
+        global_copilot_tab()
 
 
 main()
