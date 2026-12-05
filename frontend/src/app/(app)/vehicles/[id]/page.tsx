@@ -1,20 +1,75 @@
 "use client";
 
 import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
 
+import { useLiveSync, useMe } from "@/components/Shell";
 import { ErrorNotice, Loading, PageHeader } from "@/components/ui";
-import { useApi } from "@/lib/api";
+import { api, ApiError, useApi } from "@/lib/api";
 import { humanize, money } from "@/lib/format";
 import type { Vehicle } from "@/lib/types";
 
 export default function VehicleDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const me = useMe();
+  const live = useLiveSync();
   const {
     data: v,
     error,
     loading,
     reload,
+    setData,
   } = useApi<Vehicle>(`v1/vehicles/${id}`);
+
+  const [region, setRegion] = useState("IN-MH");
+  const [exShowroom, setExShowroom] = useState("");
+  const [registration, setRegistration] = useState("");
+  const [insurance, setInsurance] = useState("");
+  const [otherCharges, setOtherCharges] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [priceErr, setPriceErr] = useState<ApiError | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (live.version > 0) reload();
+  }, [live.version, reload]);
+
+  useEffect(() => {
+    const latest = v?.prices[v.prices.length - 1];
+    if (latest) {
+      setRegion(latest.region);
+      setExShowroom(latest.ex_showroom);
+      setRegistration(latest.registration ?? "");
+      setInsurance(latest.insurance ?? "");
+      setOtherCharges(latest.other_charges ?? "");
+    }
+  }, [v]);
+
+  async function savePrice(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setPriceErr(null);
+    setSavedMsg(null);
+    try {
+      const updated = await api<Vehicle>(`v1/vehicles/${id}/prices`, {
+        method: "POST",
+        json: {
+          region,
+          currency: "INR",
+          ex_showroom: exShowroom,
+          registration: registration || null,
+          insurance: insurance || null,
+          other_charges: otherCharges || null,
+        },
+      });
+      setData(updated);
+      setSavedMsg("Updated regional on-road pricing.");
+    } catch (err) {
+      setPriceErr(err instanceof ApiError ? err : null);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <>
@@ -129,6 +184,81 @@ export default function VehicleDetailPage() {
                 </tbody>
               </table>
             </div>
+            {me?.permissions.includes("vehicle:write") && (
+              <div className="card mt">
+                <div className="card-title">
+                  <h2>Update regional pricing</h2>
+                  <span className="sub">
+                    Applies immediately to LTV &amp; customer vehicle searches
+                  </span>
+                </div>
+                {priceErr && <ErrorNotice error={priceErr} />}
+                {savedMsg && (
+                  <div className="notice success" style={{ marginBottom: 12 }}>
+                    {savedMsg}
+                  </div>
+                )}
+                <form onSubmit={savePrice}>
+                  <div className="grid g-4">
+                    <div className="field">
+                      <label htmlFor="p-reg-code">Region</label>
+                      <input
+                        id="p-reg-code"
+                        required
+                        value={region}
+                        onChange={(e) => setRegion(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="p-ex">Ex-showroom (INR)</label>
+                      <input
+                        id="p-ex"
+                        type="number"
+                        min={1}
+                        required
+                        value={exShowroom}
+                        onChange={(e) => setExShowroom(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="p-reg">Registration (INR)</label>
+                      <input
+                        id="p-reg"
+                        type="number"
+                        min={0}
+                        value={registration}
+                        onChange={(e) => setRegistration(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="p-ins">Insurance (INR)</label>
+                      <input
+                        id="p-ins"
+                        type="number"
+                        min={0}
+                        value={insurance}
+                        onChange={(e) => setInsurance(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="p-oth">Other charges (INR)</label>
+                      <input
+                        id="p-oth"
+                        type="number"
+                        min={0}
+                        value={otherCharges}
+                        onChange={(e) => setOtherCharges(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="btn-row" style={{ marginTop: 12 }}>
+                    <button type="submit" className="btn primary" disabled={busy}>
+                      {busy ? "Saving…" : "Save regional price"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
           </>
         )}
       </div>

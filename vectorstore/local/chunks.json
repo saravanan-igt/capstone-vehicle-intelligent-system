@@ -1,5 +1,200 @@
 [
  {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-1.1",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 1.1 Scope: Synthetic Australian NCCP-aligned vehicle finance policy supporting Chattel Mortgages, Consumer Loans and Novated Leases in AUD.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-1.1",
+   "section": "1.1",
+   "title": "Scope",
+   "page": 1,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-2.1",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 2.1 Credit bureau: Minimum Equifax/Experian/Illion score of 630.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-2.1",
+   "section": "2.1",
+   "title": "Credit bureau",
+   "page": 1,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-2.2",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 2.2 Income: Minimum gross monthly income of AUD 3,800.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-2.2",
+   "section": "2.2",
+   "title": "Income",
+   "page": 1,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-2.3",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 2.3 Employment: Salaried 3 months; self-employed ABN active 18 months.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-2.3",
+   "section": "2.3",
+   "title": "Employment",
+   "page": 1,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-2.4",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 2.4 Active loans: Up to 4 active credit facilities.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-2.4",
+   "section": "2.4",
+   "title": "Active loans",
+   "page": 1,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-3.1",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 3.1 Debt-to-income: Total monthly credit commitments must not exceed 42% of monthly income.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-3.1",
+   "section": "3.1",
+   "title": "Debt-to-income",
+   "page": 2,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-3.2",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 3.2 Comparison rate bands: Fixed annual rate: 750 to 900 at 6.49%; 680 to 749 at 8.29%; 630 to 679 at 10.99%.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-3.2",
+   "section": "3.2",
+   "title": "Comparison rate bands",
+   "page": 2,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-3.3",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 3.3 Term: 12 to 60 months.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-3.3",
+   "section": "3.3",
+   "title": "Term",
+   "page": 2,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-3.4",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 3.4 Loan size: AUD 5,000 to AUD 120,000.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-3.4",
+   "section": "3.4",
+   "title": "Loan size",
+   "page": 2,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-3.5",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 3.5 Maximum LTV: 95% of drive-away vehicle price.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-3.5",
+   "section": "3.5",
+   "title": "Maximum LTV",
+   "page": 2,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-3.6",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 3.6 Establishment fee: 0.8% of principal, minimum AUD 295, maximum AUD 695, upfront.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-3.6",
+   "section": "3.6",
+   "title": "Establishment fee",
+   "page": 2,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-4.1",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 4.1 Vehicles: Heavy commercial excluded; drive-away quotes older than 90 days require dealer confirmation.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-4.1",
+   "section": "4.1",
+   "title": "Vehicles",
+   "page": 2,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:AU-AUTO-NOV:2026.1:AU-4.2",
+  "text": "Southern Cross Fleet & Auto AU (SYNTHETIC) policy AU-AUTO-NOV version 2026.1, clause 4.2 Rounding: Repayments rounded to AUD 0.01; principal floored to AUD 100.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "AU-AUTO-NOV",
+   "version": "2026.1",
+   "lender_name": "Southern Cross Fleet & Auto AU (SYNTHETIC)",
+   "clause_id": "AU-4.2",
+   "section": "4.2",
+   "title": "Rounding",
+   "page": 2,
+   "source": "data/documents/policy/AU-AUTO-NOV-2026.1.md"
+  }
+ },
+ {
   "id": "policy:NW-AUTO-STD:2026.1:NW-1.1",
   "text": "Northwind Auto Finance (SYNTHETIC) policy NW-AUTO-STD version 2026.1, clause 1.1 Scope: This policy governs indicative eligibility for fixed-rate loans on new private passenger vehicles in India, denominated in INR. It is a synthetic document created for a capstone demonstration and is not an offer of credit.",
   "meta": {
@@ -537,6 +732,396 @@
    "title": "Documentation",
    "page": 3,
    "source": "data/documents/policy/SB-AUTO-PRIME-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-1.1",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 1.1 Scope: Synthetic UAE Central Bank / Shariah-aligned Murabaha auto finance policy in AED.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-1.1",
+   "section": "1.1",
+   "title": "Scope",
+   "page": 1,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-2.1",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 2.1 Credit bureau: Minimum Al Etihad Credit Bureau (AECB / EXPERIAN) score of 640.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-2.1",
+   "section": "2.1",
+   "title": "Credit bureau",
+   "page": 1,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-2.2",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 2.2 Salary requirement: Minimum monthly income of AED 7,000.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-2.2",
+   "section": "2.2",
+   "title": "Salary requirement",
+   "page": 1,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-2.3",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 2.3 Employment tenure: Salaried 6 months; self-employed 24 months trade licence.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-2.3",
+   "section": "2.3",
+   "title": "Employment tenure",
+   "page": 1,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-2.4",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 2.4 Active facilities: Maximum 3 active facilities.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-2.4",
+   "section": "2.4",
+   "title": "Active facilities",
+   "page": 1,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-3.1",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 3.1 Debt Burden Ratio (DBR): Total monthly instalments must not exceed 50% of monthly income per UAE Central Bank DBR rules.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-3.1",
+   "section": "3.1",
+   "title": "Debt Burden Ratio (DBR)",
+   "page": 2,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-3.2",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 3.2 Profit rate tiers: Equivalent annual rate bands: 740 to 900 at 3.99%; 680 to 739 at 4.99%; 640 to 679 at 6.49%.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-3.2",
+   "section": "3.2",
+   "title": "Profit rate tiers",
+   "page": 2,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-3.3",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 3.3 Tenure: 12 to 60 monthly instalments.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-3.3",
+   "section": "3.3",
+   "title": "Tenure",
+   "page": 2,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-3.4",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 3.4 Financed amount: AED 20,000 to AED 500,000.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-3.4",
+   "section": "3.4",
+   "title": "Financed amount",
+   "page": 2,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-3.5",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 3.5 Maximum LTV: Maximum 80% of on-road vehicle value (minimum 20% down payment per UAE auto finance regulations).",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-3.5",
+   "section": "3.5",
+   "title": "Maximum LTV",
+   "page": 2,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-3.6",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 3.6 Processing fee: 1% of financed amount, minimum AED 500, maximum AED 2,500, upfront.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-3.6",
+   "section": "3.6",
+   "title": "Processing fee",
+   "page": 2,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-4.1",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 4.1 Vehicles: Commercial fleet excluded; quotes older than 90 days must be refreshed.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-4.1",
+   "section": "4.1",
+   "title": "Vehicles",
+   "page": 2,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UAE-AUTO-MUR:2026.1:AE-4.2",
+  "text": "Gulf Crescent Auto Finance UAE (SYNTHETIC) policy UAE-AUTO-MUR version 2026.1, clause 4.2 Rounding: Instalments to AED 0.01; principal floored to AED 500.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UAE-AUTO-MUR",
+   "version": "2026.1",
+   "lender_name": "Gulf Crescent Auto Finance UAE (SYNTHETIC)",
+   "clause_id": "AE-4.2",
+   "section": "4.2",
+   "title": "Rounding",
+   "page": 2,
+   "source": "data/documents/policy/UAE-AUTO-MUR-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-1.1",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 1.1 Scope: Synthetic UK FCA-aligned auto finance policy supporting Hire Purchase (HP) and Personal Contract Purchase (PCP) structures in GBP.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-1.1",
+   "section": "1.1",
+   "title": "Scope",
+   "page": 1,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-2.1",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 2.1 Credit score: Applicants require a credit score of at least 620 from EXPERIAN, EQUIFAX or TRANSUNION.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-2.1",
+   "section": "2.1",
+   "title": "Credit score",
+   "page": 1,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-2.2",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 2.2 Income: Net qualifying monthly income must be at least GBP 1,800.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-2.2",
+   "section": "2.2",
+   "title": "Income",
+   "page": 1,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-2.3",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 2.3 Employment: Salaried applicants require 3 months in employment; self-employed applicants require 12 months of trading accounts.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-2.3",
+   "section": "2.3",
+   "title": "Employment",
+   "page": 1,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-2.4",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 2.4 Active credit commitments: Applicants may hold at most 4 active credit agreements.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-2.4",
+   "section": "2.4",
+   "title": "Active credit commitments",
+   "page": 1,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-3.1",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 3.1 Debt-to-income limit: Total monthly debt commitments including the proposed payment must not exceed 45% of qualifying monthly income.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-3.1",
+   "section": "3.1",
+   "title": "Debt-to-income limit",
+   "page": 2,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-3.2",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 3.2 APR tiers: Fixed nominal annual rate compounded monthly: 740 to 900 at 6.9%; 680 to 739 at 8.9%; 620 to 679 at 11.9%.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-3.2",
+   "section": "3.2",
+   "title": "APR tiers",
+   "page": 2,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-3.3",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 3.3 Term: Agreement term must be between 24 and 60 months.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-3.3",
+   "section": "3.3",
+   "title": "Term",
+   "page": 2,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-3.4",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 3.4 Amount financed: Principal must be between GBP 3,000 and GBP 75,000.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-3.4",
+   "section": "3.4",
+   "title": "Amount financed",
+   "page": 2,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-3.5",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 3.5 Loan-to-value: Advance must not exceed 90% of on-the-road price.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-3.5",
+   "section": "3.5",
+   "title": "Loan-to-value",
+   "page": 2,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-3.6",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 3.6 Arrangement fee: Document/option fee of 0.5% of advance, minimum GBP 99, maximum GBP 299, payable upfront.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-3.6",
+   "section": "3.6",
+   "title": "Arrangement fee",
+   "page": 2,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-4.1",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 4.1 Vehicles: Commercial vans excluded; vehicle quotations older than 90 days require dealer re-confirmation.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-4.1",
+   "section": "4.1",
+   "title": "Vehicles",
+   "page": 2,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
+  }
+ },
+ {
+  "id": "policy:UK-AUTO-PCP:2026.1:UK-4.2",
+  "text": "Thames Motor Finance UK (SYNTHETIC) policy UK-AUTO-PCP version 2026.1, clause 4.2 Rounding: Monthly instalments rounded to GBP 0.01; maximum advance floored to GBP 100.",
+  "meta": {
+   "doc_type": "policy",
+   "policy_code": "UK-AUTO-PCP",
+   "version": "2026.1",
+   "lender_name": "Thames Motor Finance UK (SYNTHETIC)",
+   "clause_id": "UK-4.2",
+   "section": "4.2",
+   "title": "Rounding",
+   "page": 2,
+   "source": "data/documents/policy/UK-AUTO-PCP-2026.1.md"
   }
  },
  {

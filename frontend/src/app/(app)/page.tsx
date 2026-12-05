@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 
 import { AreaWave, Sparkline } from "@/components/Charts";
 import { Icon, type IconName } from "@/components/Icon";
-import { useMe } from "@/components/Shell";
+import { useLiveSync, useMe } from "@/components/Shell";
 import {
   Empty,
   ErrorNotice,
@@ -41,10 +42,18 @@ function MiniCard({
 
 export default function DashboardPage() {
   const me = useMe();
+  const live = useLiveSync();
   const dash = useApi<Dashboard>("v1/dashboard");
   const recent = useApi<Page<Application>>("v1/applications?limit=6");
   const d = dash.data;
   const canCreate = me?.permissions.includes("application:create");
+
+  useEffect(() => {
+    if (live.version > 0) {
+      dash.reload();
+      recent.reload();
+    }
+  }, [live.version, dash.reload, recent.reload]);
 
   return (
     <>
@@ -96,8 +105,8 @@ export default function DashboardPage() {
               <MiniCard
                 icon="chat"
                 tone="purple"
-                label="Needs review"
-                hint={`${d.needs_review} for officers`}
+                label="Officer queue"
+                hint={`${d.pending_officer_review} awaiting action · ${d.officer_approved} sanctioned`}
               />
               <MiniCard
                 icon="dice"
@@ -287,8 +296,9 @@ export default function DashboardPage() {
                 <thead>
                   <tr>
                     <th>Created</th>
-                    <th>Workflow</th>
+                    <th>Customer</th>
                     <th>Outcome</th>
+                    <th>Officer review</th>
                     <th className="num">Eligible amount</th>
                   </tr>
                 </thead>
@@ -300,16 +310,18 @@ export default function DashboardPage() {
                           {dateTime(a.created_at)}
                         </Link>
                       </td>
-                      <td>
-                        <StatusBadge value={a.status} />
-                      </td>
+                      <td>{a.applicant?.display_name ?? "—"}</td>
                       <td>
                         <StatusBadge
                           value={
                             a.latest_decision?.outcome ??
-                            a.latest_decision?.status
+                            a.latest_decision?.status ??
+                            a.status
                           }
                         />
+                      </td>
+                      <td>
+                        <StatusBadge value={a.review_status} />
                       </td>
                       <td className="num">
                         {money(a.latest_decision?.eligible_principal)}

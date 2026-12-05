@@ -5,7 +5,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from app.domain.explanation import ExplanationDraft, ExplanationPoint
-from tests.conftest import GOOD_APPLICANT, POLICY_DIR, StubExplainer, as_user
+from tests.conftest import GOOD_APPLICANT, POLICY_DIR, SECRET, StubExplainer, as_user
 
 ALICE, ARJUN, OMAR, PRIYA, BEN, LENA = (as_user(u) for u in
                                         ("u-alice", "u-arjun", "u-omar", "u-priya", "u-ben", "u-lena"))
@@ -201,3 +201,146 @@ def test_southbay_tenant_uses_its_own_policy(client: TestClient) -> None:
     assert d["status"] == "NEEDS_REVIEW"  # Southbay accepts CIBIL only
     _, d2 = submit(client, BEN)
     assert d2["snapshot"]["policy"]["policy_code"] == "SB-AUTO-PRIME" and d2["outcome"] == "APPROVED"
+
+
+def test_new_customer_onboarding_kyc_and_two_way_officer_workflow(client: TestClient) -> None:
+    assert client.get("/v1/customers").status_code == 401
+    bff = {"X-Dev-Secret": SECRET}
+    staff_clash = client.post(
+        "/v1/customers",
+        headers=bff,
+        json={"display_name": "Impersonator", "email": "omar@example.test", "tenant_id": "t-northwind"},
+    )
+    assert staff_clash.status_code == 409 and staff_clash.json()["error"]["code"] == "STAFF_EMAIL"
+
+    reg = client.post(
+        "/v1/customers",
+        headers=bff,
+        json={"display_name": "Rohan Sharma", "email": "rohan@example.test", "tenant_id": "t-northwind"},
+    )
+    assert reg.status_code == 201 and reg.json()["created"] is True
+    rohan_id = reg.json()["user_id"]
+    rohan = as_user(rohan_id, "t-northwind")
+    directory = client.get("/v1/customers", headers=bff).json()
+    assert any(c["user_id"] == rohan_id for c in directory["customers"])
+
+    pred = client.post("/predict", json=GOOD_APPLICANT, headers=rohan)
+    assert pred.status_code == 201 and pred.json()["prediction"] == "Approved"
+    app_id = pred.json()["application_id"]
+
+    pdf_bytes = b"%PDF-1.7\nsalary slip for Rohan\n"
+    up = client.post(
+        f"/v1/applications/{app_id}/documents",
+        content=pdf_bytes,
+        headers={
+            **rohan,
+            "Content-Type": "application/pdf",
+            "X-Filename": "salary_slip.pdf",
+            "X-Doc-Type": "income_proof",
+        },
+    )
+    assert up.status_code == 201 and up.json()["status"] == "PENDING"
+    doc_id = up.json()["id"]
+
+    veh_id = client.get("/v1/vehicles?limit=1", headers=rohan).json()["items"][0]["id"]
+    submitted = client.post(
+        f"/v1/applications/{app_id}/submit",
+        headers=rohan,
+        json={
+            "action": "SUBMIT_FOR_SANCTION",
+            "selected_vehicle_id": veh_id,
+            "customer_note": "Salary slip attached; ready for sanction.",
+        },
+    )
+    assert submitted.status_code == 200 and submitted.json()["review_status"] == "SUBMITTED"
+    assert submitted.json()["selected_vehicle"]["id"] == veh_id
+
+    # Applicants and other-tenant officers cannot review or read across tenants.
+    assert client.post(
+        f"/v1/applications/{app_id}/review",
+        headers=rohan,
+        json={"decision": "OFFICER_APPROVED"},
+    ).status_code == 403
+    assert client.get(f"/v1/applications/{app_id}/documents/{doc_id}/file", headers=LENA).status_code == 404
+    assert client.post(
+        f"/v1/applications/{app_id}/review",
+        headers=LENA,
+        json={"decision": "OFFICER_APPROVED"},
+    ).status_code == 404
+
+    live = client.get("/v1/live-state", headers=OMAR).json()
+    assert live["pending_officer_review"] == 1
+    queue = client.get("/v1/applications?review_status=SUBMITTED", headers=OMAR).json()["items"]
+    assert [a["id"] for a in queue] == [app_id]
+
+    downloaded = client.get(f"/v1/applications/{app_id}/documents/{doc_id}/file", headers=OMAR)
+    assert downloaded.status_code == 200 and downloaded.content == pdf_bytes
+    verified = client.post(
+        f"/v1/applications/{app_id}/documents/{doc_id}/review",
+        headers=OMAR,
+        json={"status": "VERIFIED", "reviewer_note": "Matches bank credits"},
+    )
+    assert verified.status_code == 200 and verified.json()["status"] == "VERIFIED"
+
+    reviewed = client.post(
+        f"/v1/applications/{app_id}/review",
+        headers=OMAR,
+        json={"decision": "OFFICER_APPROVED", "officer_notes": "Sanctioned after KYC check."},
+    )
+    assert reviewed.status_code == 200 and reviewed.json()["review_status"] == "OFFICER_APPROVED"
+    assert reviewed.json()["reviewer_name"] == "Omar Officer"
+
+    customer_feed = client.get("/v1/applications", headers=rohan).json()["items"]
+    assert customer_feed[0]["review_status"] == "OFFICER_APPROVED"
+    assert customer_feed[0]["officer_notes"] == "Sanctioned after KYC check."
+
+
+def test_manual_review_request_and_dynamic_vehicle_management(client: TestClient) -> None:
+    app_id, d = submit(client, ALICE, credit_score=580)
+    assert d["outcome"] == "REJECTED"
+    wrong_action = client.post(
+        f"/v1/applications/{app_id}/submit",
+        headers=ALICE,
+        json={"action": "SUBMIT_FOR_SANCTION"},
+    )
+    assert wrong_action.status_code == 409
+    manual_req = client.post(
+        f"/v1/applications/{app_id}/submit",
+        headers=ALICE,
+        json={"action": "REQUEST_MANUAL_REVIEW", "customer_note": "Adding co-applicant ITR"},
+    )
+    assert manual_req.status_code == 200 and manual_req.json()["review_status"] == "MANUAL_REVIEW_REQUESTED"
+
+    veh_payload = {
+        "make": "Hyundai",
+        "model": "Creta",
+        "variant": "SX",
+        "body_type": "suv",
+        "fuel_type": "petrol",
+        "transmission": "automatic",
+        "seating": 5,
+        "ex_showroom": "1450000",
+        "registration": "145000",
+        "insurance": "45000",
+        "other_charges": "15000",
+    }
+    assert client.post("/v1/vehicles", headers=ALICE, json=veh_payload).status_code == 403
+    created = client.post("/v1/vehicles", headers=PRIYA, json=veh_payload)
+    assert created.status_code == 201
+    vid = created.json()["id"]
+    assert created.json()["prices"][0]["on_road"] == "1655000.00"
+
+    repriced = client.post(
+        f"/v1/vehicles/{vid}/prices",
+        headers=OMAR,
+        json={
+            "region": "IN-MH",
+            "currency": "INR",
+            "ex_showroom": "1400000",
+            "registration": "140000",
+            "insurance": "42000",
+            "other_charges": "13000",
+        },
+    )
+    assert repriced.status_code == 200
+    assert repriced.json()["prices"][-1]["on_road"] == "1595000.00"

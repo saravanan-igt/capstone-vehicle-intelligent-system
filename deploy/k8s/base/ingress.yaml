@@ -18,6 +18,18 @@ spec:
   rules:
     - http:
         paths:
+          - path: /v1/webhooks
+            pathType: Prefix
+            backend:
+              service: { name: api, port: { name: http } }
+          - path: /v1/saas/webhooks
+            pathType: Prefix
+            backend:
+              service: { name: api, port: { name: http } }
+          - path: /v1/widget
+            pathType: Prefix
+            backend:
+              service: { name: api, port: { name: http } }
           - path: /
             pathType: Prefix
             backend:

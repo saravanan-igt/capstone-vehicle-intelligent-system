@@ -39,6 +39,10 @@ class DocumentAI(Protocol):
 
     def extract_policy(self, pages: list[PageText]) -> dict[str, Any]: ...
 
+    def extract_rival_quote(self, data: bytes, mime_type: str) -> dict[str, Any]: ...
+
+    def extract_income_statement(self, data: bytes, mime_type: str) -> dict[str, Any]: ...
+
 
 class DisabledDocumentAI:
     name = "disabled"
@@ -48,6 +52,12 @@ class DisabledDocumentAI:
         raise DocumentAIUnavailable("Document AI disabled or GEMINI_API_KEY not configured")
 
     def extract_policy(self, pages: list[PageText]) -> dict[str, Any]:
+        raise DocumentAIUnavailable("Document AI disabled or GEMINI_API_KEY not configured")
+
+    def extract_rival_quote(self, data: bytes, mime_type: str) -> dict[str, Any]:
+        raise DocumentAIUnavailable("Document AI disabled or GEMINI_API_KEY not configured")
+
+    def extract_income_statement(self, data: bytes, mime_type: str) -> dict[str, Any]:
         raise DocumentAIUnavailable("Document AI disabled or GEMINI_API_KEY not configured")
 
 
@@ -105,6 +115,40 @@ class GeminiDocumentAI:
         if not isinstance(candidate, dict):
             raise DocumentAIUnavailable("Extraction output was not a JSON object")
         return candidate
+
+    def extract_rival_quote(self, data: bytes, mime_type: str) -> dict[str, Any]:
+        part = self._types.Part.from_bytes(data=data, mime_type=mime_type)
+        instruction = (
+            "Extract vehicle financing quote terms from this document/photo. Never invent numbers; use null if not "
+            "stated. Return JSON: {lender_or_dealer_name, currency, financed_amount, apr_percent, tenure_months, "
+            "monthly_payment, upfront_fees, addons_total, addons_list: [string]}. Do not extract buyer SSN or IDs."
+        )
+        text = self._generate([part, "Extract the quote fields as JSON."], instruction, None, 4096)
+        try:
+            out = json.loads(text)
+        except ValueError as exc:
+            raise DocumentAIUnavailable("Quote extraction output was not valid JSON") from exc
+        if not isinstance(out, dict):
+            raise DocumentAIUnavailable("Quote extraction output was not a JSON object")
+        return out
+
+    def extract_income_statement(self, data: bytes, mime_type: str) -> dict[str, Any]:
+        part = self._types.Part.from_bytes(data=data, mime_type=mime_type)
+        instruction = (
+            "Extract income and recurring debt summary from this pay stub or bank statement for auto-loan pre-check. "
+            "STRICT ZERO-PII RULE: NEVER output bank account numbers, SSN, Aadhaar, PAN, National Insurance, home "
+            "addresses, or full employer tax IDs. Replace any identifier with [REDACTED]. "
+            "Return JSON: {document_kind, currency, gross_monthly_income, net_monthly_income, "
+            "recurring_monthly_debt_obligations, months_covered, employer_category, summary_notes}."
+        )
+        text = self._generate([part, "Extract redacted income summary as JSON."], instruction, None, 4096)
+        try:
+            out = json.loads(text)
+        except ValueError as exc:
+            raise DocumentAIUnavailable("Income extraction output was not valid JSON") from exc
+        if not isinstance(out, dict):
+            raise DocumentAIUnavailable("Income extraction output was not a JSON object")
+        return out
 
 
 def build_document_ai(api_key: str | None, model: str, timeout_ms: int, enabled: bool) -> DocumentAI:

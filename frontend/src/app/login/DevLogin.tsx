@@ -25,10 +25,40 @@ const DEMO_USERS = [
     tenant: "Northwind Auto Finance",
   },
   {
+    id: "u-mira",
+    name: "Mira Model Risk",
+    role: "Model-risk officer (approves models)",
+    tenant: "Northwind Auto Finance",
+  },
+  {
     id: "u-lena",
     name: "Lena Officer",
     role: "Loan officer + policy admin",
-    tenant: "Southbay Motor Credit",
+    tenant: "Southbay Motor Credit (India)",
+  },
+  {
+    id: "u-oliver",
+    name: "Oliver UK Broker",
+    role: "Auto broker + admin (PCP / HP · GBP)",
+    tenant: "Thames Motor Finance UK",
+  },
+  {
+    id: "u-tariq",
+    name: "Tariq UAE Advisor",
+    role: "Dealer F&I + admin (Murabaha · AED)",
+    tenant: "Gulf Crescent Auto UAE",
+  },
+  {
+    id: "u-chloe",
+    name: "Chloe AU Fleet Broker",
+    role: "EV & Novated Lease broker (AUD)",
+    tenant: "Southern Cross Fleet AU",
+  },
+  {
+    id: "u-vera",
+    name: "Vera Platform Admin",
+    role: "Platform operator (provisions lenders)",
+    tenant: "Vendor",
   },
 ];
 
@@ -36,6 +66,7 @@ export default function DevLogin() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [customId, setCustomId] = useState("");
 
   async function signIn(userId: string) {
     setBusy(userId);
@@ -50,10 +81,16 @@ export default function DevLogin() {
     }).catch(() => null);
     setBusy(null);
     if (!res || !res.ok) {
-      setError("Sign-in failed. Is the backend running on BACKEND_URL?");
+      const body = (await res?.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      setError(
+        body?.error?.message ??
+        "Sign-in failed. Is the backend running on BACKEND_URL?",
+      );
       return;
     }
-    router.push("/");
+    router.push(userId === "u-vera" ? "/platform" : "/");
   }
 
   return (
@@ -94,6 +131,28 @@ export default function DevLogin() {
           )}
         </button>
       ))}
+      <form
+        className="btn-row"
+        style={{ marginTop: 12 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (customId.trim()) void signIn(customId.trim());
+        }}
+      >
+        <label htmlFor="custom-user" className="sr-only">
+          Staff user id
+        </label>
+        <input
+          id="custom-user"
+          placeholder="Invited staff user id (e.g. u-kiran-ab12cd)"
+          value={customId}
+          onChange={(e) => setCustomId(e.target.value)}
+          style={{ flex: 1, padding: 8 }}
+        />
+        <button className="btn ghost" type="submit" disabled={busy !== null}>
+          Sign in
+        </button>
+      </form>
     </>
   );
 }

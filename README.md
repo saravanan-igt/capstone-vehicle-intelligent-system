@@ -25,15 +25,16 @@ There are two frontends: **Streamlit** (the applicant journey from the brief) an
 | Streamlit frontend                                                                                                            | `streamlit_app/`                                                                                                                                                                                 |
 | Sample scenarios 4.1 and 4.2                                                                                                  | Automated in `backend/tests/test_advisor.py`                                                                                                                                                     |
 
-Beyond the brief, the project also provides:
+Beyond the brief, the project is built as a **Customer-Ready Global B2B SaaS Platform** for independent auto dealerships, auto brokers, and EV/fleet leasing providers across **India (`INR`), UK (`GBP`), UAE (`AED`), Australia (`AUD`), US (`USD`), Canada (`CAD`), and EU (`EUR`)**:
 
-- multi-tenant lenders with PostgreSQL row-level security;
-- OIDC single sign-on;
-- scanned-policy ingestion with human review;
-- immutable decision snapshots with replay;
-- outbox and BullMQ background jobs;
-- metrics;
-- CI with image scanning.
+- **5-Minute Embeddable Hybrid UI Widget (`/embed/{widget_key}`, `/v1/widget/{widget_key}/embed.js`):** Interactive sliders + deterministic live pre-qualification, soft-pull GDPR/CCPA/PDPL consent, custom branding & domain allowlists;
+- **Global Financing Modes & "EV True Cost" Comparator (`app/domain/global_finance.py`):** Native deterministic `Decimal` math for Standard APR/EMI Loans, **UK Hire Purchase (HP) & Personal Contract Purchase (PCP with GFV balloon)**, **UAE Islamic Auto Finance (Murabaha)**, **Australia Chattel Mortgage & Novated Lease (pre-tax salary packaging)**, plus EV fuel/maintenance/tax-credit monthly cost offset;
+- **Approval-Rescue & What-If Simulator:** Automatically turns tight or declined deals into 3 concrete paths to approval (Down Payment LTV unlock, PCP/Term structure switch, or $0-extra-down exact catalogue vehicle match);
+- **"Drop-a-PDF" & No-Code Broker Lender Matrix (`/v1/saas/lender-matrix`, `/v1/saas/policies/nocode`):** Evaluates a buyer across all published lender rate sheets simultaneously, ranking qualified lenders by APR and citing exact failed clauses;
+- **"Beat My Quote" Rival Offer Analyzer (`/v1/saas/beat-my-quote`):** Parses rival dealership quotes, flags APR markups, payment packing, and financed GAP/warranty add-ons, and computes exact savings;
+- **Zero-PII "Deal Jacket" Pre-Check (`/v1/saas/deal-jacket`):** Extracts verified monthly income & pre-loan DTI from pay stubs/bank statements, scrubs SSN / Aadhaar / PAN / UK NI / bank account numbers in memory, and discards raw files without storage;
+- **WhatsApp-First Continuation, CRM Webhooks & Merchant-of-Record Billing:** Warm buyer handoff via `wa.me` + continuation tokens, HMAC-signed CRM webhooks (HubSpot/Salesforce/Zapier/DealerSocket), and Paddle / Lemon Squeezy global VAT/GST subscription checkout & webhooks;
+- **Enterprise Security & Operations:** Multi-tenant PostgreSQL row-level security (RLS), AES-256-GCM field & document encryption with key rotation, OIDC SSO, maker-checker ML model governance, outbox + BullMQ workers, Prometheus metrics, and Trivy CI scanning.
 
 ## API endpoints (brief)
 
@@ -157,6 +158,23 @@ docker run --rm -v "${PWD}:/src" python:3.12-slim sh -c "pip install -q pip-tool
 ```
 
 The backend image is built from the repository root (`docker build -f backend/Dockerfile .`), because it bakes in `data/`, `models/` and `vectorstore/`.
+
+Without Docker, `uv` can resolve the same Linux lock files from any OS:
+
+```powershell
+cd backend
+python -m uv pip compile requirements.in --generate-hashes --python-platform x86_64-manylinux_2_28 --python-version 3.12 -o requirements.lock
+python -m uv pip compile requirements-dev.in --generate-hashes --python-platform x86_64-manylinux_2_28 --python-version 3.12 -o requirements-dev.lock
+```
+
+### Running it for real lenders
+
+The platform is multi-tenant and production-hardened: lender onboarding, lender-owned SSO, borrower OTP sign-in,
+consent ledger, Key Fact Statement with APR, credit bureau, KYC and income verification, e-sign and e-NACH, lender-trained risk models
+with maker-checker approval, encryption of personal data at rest, data-subject rights and retention, malware
+scanning, rate limiting and live updates. See [docs/PRODUCTION.md](docs/PRODUCTION.md) for configuration, the
+deployment checklist and what still needs organisational work (VAPT, certifications, legal review). See
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for the provider integration contract.
 
 ### Tests
 

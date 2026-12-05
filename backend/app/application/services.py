@@ -4,6 +4,7 @@ Every query is tenant-scoped using the authenticated principal's tenant."""
 import base64
 import hashlib
 import json
+import re
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -14,26 +15,32 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.application.errors import AppError, conflict, not_found, unprocessable
+from app.application.errors import AppError, conflict, forbidden, not_found, unprocessable
 from app.application.security import Principal
-from app.domain import affordability, eligibility
+from app.domain import affordability, documents, eligibility
 from app.domain.applicant import ApplicantInput, missing_fields
 from app.domain.explanation import REASON_TEXT, ExplanationDraft, template_explanation, validate_explanation
+from app.domain.money import fmt
 from app.domain.policy import PolicyDocument
+from app.infrastructure.db import bind_tenant
 from app.infrastructure.gemini import Explainer, ExplainerUnavailable
 from app.infrastructure.quota import Quota
+from app.infrastructure.storage import DocumentStore
 from app.ml.model import RiskModel
 from app.rag.knowledge import KnowledgeBase
 from app.infrastructure.models import (
     Application,
+    ApplicationDocument,
     AuditEvent,
     Decision,
     Explanation,
+    Membership,
     PolicyVersion,
     Tenant,
     User,
     Vehicle,
     VehiclePrice,
+    new_id,
     utcnow,
 )
 
@@ -84,7 +91,12 @@ def _iso(dt: datetime) -> str:
 
 # ---------- applications ----------
 
-def application_view(app: Application, applicant: User | None = None) -> dict[str, Any]:
+def application_view(
+    app: Application,
+    applicant: User | None = None,
+    selected_vehicle: Vehicle | None = None,
+    reviewer: User | None = None,
+) -> dict[str, Any]:
     return {
         "id": app.id,
         "status": app.status,
@@ -95,14 +107,40 @@ def application_view(app: Application, applicant: User | None = None) -> dict[st
             "display_name": applicant.display_name,
         },
         "input": json.loads(app.input_json),
+        "selected_vehicle_id": app.selected_vehicle_id,
+        "selected_vehicle": None if selected_vehicle is None else {
+            "id": selected_vehicle.id,
+            "make": selected_vehicle.make,
+            "model": selected_vehicle.model,
+            "variant": selected_vehicle.variant,
+            "body_type": selected_vehicle.body_type,
+            "fuel_type": selected_vehicle.fuel_type,
+        },
+        "review_status": app.review_status,
+        "customer_note": app.customer_note,
+        "officer_notes": app.officer_notes,
+        "reviewed_by": app.reviewed_by,
+        "reviewer_name": reviewer.display_name if reviewer else None,
+        "reviewed_at": _iso(app.reviewed_at) if app.reviewed_at else None,
         "row_version": app.row_version,
         "created_at": _iso(app.created_at),
         "updated_at": _iso(app.updated_at),
     }
 
 
+def full_application_view(session: Session, app: Application) -> dict[str, Any]:
+    applicant = session.get(User, app.applicant_user_id)
+    vehicle = session.get(Vehicle, app.selected_vehicle_id) if app.selected_vehicle_id else None
+    reviewer = session.get(User, app.reviewed_by) if app.reviewed_by else None
+    return application_view(app, applicant, vehicle, reviewer)
+
+
 def create_application(session: Session, p: Principal, data: ApplicantInput, cid: str | None) -> Application:
     p.require("application:create")
+    if p.is_customer:
+        from app.application.compliance import require_consent
+
+        require_consent(session, p.tenant_id, p.user_id, "data_processing")
     app = Application(tenant_id=p.tenant_id, applicant_user_id=p.user_id, status="DRAFT",
                       input_json=data.model_dump_json())
     session.add(app)
@@ -138,12 +176,20 @@ def update_application(session: Session, p: Principal, app_id: str, data: Applic
     return app
 
 
-def list_applications(session: Session, p: Principal, cursor: str | None, limit: int) -> dict[str, Any]:
+def list_applications(
+    session: Session,
+    p: Principal,
+    cursor: str | None,
+    limit: int,
+    review_status: str | None = None,
+) -> dict[str, Any]:
     limit = _limit(limit)
     q = select(Application).where(Application.tenant_id == p.tenant_id)
     if not p.has("application:read_all"):
         p.require("application:read_own")
         q = q.where(Application.applicant_user_id == p.user_id)
+    if review_status:
+        q = q.where(Application.review_status == review_status)
     after = decode_cursor(cursor)
     if after:
         ts = datetime.fromisoformat(after[0])
@@ -151,14 +197,24 @@ def list_applications(session: Session, p: Principal, cursor: str | None, limit:
     rows = list(session.scalars(q.order_by(Application.created_at.desc(), Application.id.desc()).limit(limit + 1)))
     page = rows[:limit]
     latest = _latest_decisions(session, p.tenant_id, [a.id for a in page])
-    applicant_ids = [a.applicant_user_id for a in page]
-    applicants = {
+    user_ids = {a.applicant_user_id for a in page} | {a.reviewed_by for a in page if a.reviewed_by}
+    users = {
         user.id: user
-        for user in session.scalars(select(User).where(User.id.in_(applicant_ids)))
-    } if applicant_ids else {}
+        for user in session.scalars(select(User).where(User.id.in_(user_ids)))
+    } if user_ids else {}
+    vehicle_ids = {a.selected_vehicle_id for a in page if a.selected_vehicle_id}
+    vehicles = {
+        v.id: v
+        for v in session.scalars(select(Vehicle).where(Vehicle.id.in_(vehicle_ids)))
+    } if vehicle_ids else {}
     items = []
     for app in page:
-        view = application_view(app, applicants.get(app.applicant_user_id))
+        view = application_view(
+            app,
+            users.get(app.applicant_user_id),
+            vehicles.get(app.selected_vehicle_id or ""),
+            users.get(app.reviewed_by or ""),
+        )
         d = latest.get(app.id)
         view["latest_decision"] = None if d is None else {
             "id": d.id, "status": d.status, "outcome": d.outcome, "eligible_principal": d.eligible_principal,
@@ -166,6 +222,335 @@ def list_applications(session: Session, p: Principal, cursor: str | None, limit:
         items.append(view)
     next_cursor = encode_cursor(page[-1].created_at.isoformat(), page[-1].id) if len(rows) > limit else None
     return {"items": items, "next_cursor": next_cursor}
+
+
+def submit_application_to_lender(
+    session: Session,
+    p: Principal,
+    app_id: str,
+    action: str,
+    selected_vehicle_id: str | None,
+    customer_note: str | None,
+    cid: str | None,
+) -> dict[str, Any]:
+    app = get_application(session, p, app_id)
+    if app.applicant_user_id != p.user_id and not p.has("application:review"):
+        raise forbidden("Only the applicant may submit this application")
+    d = session.scalar(
+        select(Decision)
+        .where(Decision.tenant_id == p.tenant_id, Decision.application_id == app.id)
+        .order_by(Decision.evaluated_at.desc())
+        .limit(1)
+    )
+    if d is None:
+        raise conflict("NO_DECISION", "Evaluate eligibility before submitting to the lender")
+    if selected_vehicle_id is not None and session.get(Vehicle, selected_vehicle_id) is None:
+        raise not_found("Vehicle")
+    if action == "SUBMIT_FOR_SANCTION":
+        if d.outcome != eligibility.APPROVED:
+            raise conflict(
+                "DECISION_NOT_APPROVED",
+                "Only approved applications can be submitted for sanction; request manual review instead",
+            )
+        next_status = "SUBMITTED"
+        event_name = "application.submitted"
+    else:
+        if d.outcome != eligibility.REJECTED and d.status != eligibility.STATUS_NEEDS_REVIEW:
+            raise conflict(
+                "MANUAL_REVIEW_NOT_NEEDED",
+                "Manual review is for rejected or needs-review applications",
+            )
+        next_status = "MANUAL_REVIEW_REQUESTED"
+        event_name = "application.manual_review_requested"
+    note = (customer_note or "").strip() or None
+    app.selected_vehicle_id = selected_vehicle_id
+    app.review_status = next_status
+    app.customer_note = note
+    app.updated_at = utcnow()
+    app.row_version = app.row_version + 1
+    session.flush()
+    audit(
+        session,
+        p,
+        event_name,
+        "application",
+        app.id,
+        {"review_status": next_status, "selected_vehicle_id": selected_vehicle_id},
+        cid,
+    )
+    return full_application_view(session, app)
+
+
+def review_application(
+    session: Session,
+    p: Principal,
+    app_id: str,
+    decision: str,
+    officer_notes: str | None,
+    cid: str | None,
+) -> dict[str, Any]:
+    p.require("application:review")
+    app = get_application(session, p, app_id)
+    now = utcnow()
+    notes = (officer_notes or "").strip() or None
+    app.review_status = decision
+    app.officer_notes = notes
+    app.reviewed_by = p.user_id
+    app.reviewed_at = now
+    app.updated_at = now
+    app.row_version = app.row_version + 1
+    session.flush()
+    audit(
+        session,
+        p,
+        "application.officer_reviewed",
+        "application",
+        app.id,
+        {"decision": decision},
+        cid,
+    )
+    return full_application_view(session, app)
+
+
+# ---------- customer directory & KYC documents ----------
+
+def list_customers(session: Session) -> dict[str, Any]:
+    tenants = list(session.scalars(select(Tenant).where(Tenant.kind == "lender").order_by(Tenant.id)))
+    tenant_map = {t.id: t for t in tenants}
+    rows = session.execute(
+        select(User, Membership.tenant_id)
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.role == "applicant")
+        .order_by(User.display_name, Membership.tenant_id)
+    ).all()
+    customers = [
+        {
+            "user_id": u.id,
+            "display_name": u.display_name,
+            "email": u.email,
+            "tenant_id": tid,
+            "tenant_name": tenant_map[tid].name if tid in tenant_map else tid,
+        }
+        for u, tid in rows
+        if tid in tenant_map
+    ]
+    return {
+        "tenants": [
+            {"id": t.id, "name": t.name, "currency": t.currency, "jurisdiction": t.jurisdiction}
+            for t in tenants
+        ],
+        "customers": customers,
+    }
+
+
+def register_customer(
+    session: Session,
+    display_name: str,
+    email: str,
+    tenant_id: str,
+    cid: str | None,
+) -> dict[str, Any]:
+    clean_name = display_name.strip()
+    clean_email = email.strip().lower()
+    if len(clean_name) < 2 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", clean_email):
+        raise unprocessable("INVALID_CUSTOMER", "Provide a valid full name and email address")
+    tenant = session.get(Tenant, tenant_id)
+    if tenant is None or tenant.kind != "lender":
+        raise unprocessable("UNKNOWN_TENANT", "Selected lender does not exist")
+    user = session.scalar(select(User).where(func.lower(User.email) == clean_email))
+    created = False
+    if user is not None:
+        staff_role = session.scalar(
+            select(Membership.id).where(Membership.user_id == user.id, Membership.role != "applicant")
+        )
+        if staff_role is not None:
+            raise conflict("STAFF_EMAIL", "This email belongs to a lender staff account")
+        existing_mem = session.scalar(
+            select(Membership).where(
+                Membership.user_id == user.id,
+                Membership.tenant_id == tenant.id,
+                Membership.role == "applicant",
+            )
+        )
+        if existing_mem is None:
+            session.add(Membership(user_id=user.id, tenant_id=tenant.id, role="applicant"))
+            created = True
+    else:
+        slug = re.sub(r"[^a-z0-9]+", "-", clean_name.lower()).strip("-")[:20] or "cust"
+        user = User(id=f"u-{slug}-{new_id()[:6]}", email=clean_email, display_name=clean_name)
+        session.add(user)
+        session.flush()
+        session.add(Membership(user_id=user.id, tenant_id=tenant.id, role="applicant"))
+        created = True
+    session.flush()
+    if created:
+        bind_tenant(session, tenant.id)
+        session.add(
+            AuditEvent(
+                tenant_id=tenant.id,
+                actor_user_id=user.id,
+                action="customer.registered",
+                entity_type="user",
+                entity_id=user.id,
+                correlation_id=cid,
+                details_json=canonical_json({"email": user.email, "display_name": user.display_name}),
+            )
+        )
+    return {
+        "user_id": user.id,
+        "display_name": user.display_name,
+        "email": user.email,
+        "tenant_id": tenant.id,
+        "tenant_name": tenant.name,
+        "created": created,
+    }
+
+
+def application_document_view(row: ApplicationDocument) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "application_id": row.application_id,
+        "doc_type": row.doc_type,
+        "filename": row.filename,
+        "mime_type": row.mime_type,
+        "size_bytes": row.size_bytes,
+        "sha256": row.sha256,
+        "status": row.status,
+        "reviewer_note": row.reviewer_note,
+        "uploaded_by": row.uploaded_by,
+        "reviewed_by": row.reviewed_by,
+        "created_at": _iso(row.created_at),
+        "reviewed_at": _iso(row.reviewed_at) if row.reviewed_at else None,
+    }
+
+
+def upload_application_document(
+    session: Session,
+    p: Principal,
+    store: DocumentStore,
+    app_id: str,
+    doc_type: str,
+    data: bytes,
+    declared_type: str,
+    filename: str,
+    cid: str | None,
+) -> dict[str, Any]:
+    app = get_application(session, p, app_id)
+    if app.applicant_user_id != p.user_id and not p.has("application:review"):
+        raise forbidden("Not permitted to upload documents for this application")
+    if p.is_customer:
+        from app.application.compliance import require_consent
+
+        require_consent(session, p.tenant_id, p.user_id, "kyc_collection", app.id)
+    if not data:
+        raise unprocessable("EMPTY_UPLOAD", "The uploaded file is empty")
+    mime = documents.sniff_mime(data)
+    declared = declared_type.split(";", 1)[0].strip().lower()
+    if mime is None or (declared and mime != declared):
+        raise AppError(
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "Upload a PDF, PNG or JPEG; the declared type must match the file content",
+        )
+    digest = hashlib.sha256(data).hexdigest()
+    key = store.put(p.tenant_id, digest, data)
+    row = ApplicationDocument(
+        tenant_id=p.tenant_id,
+        application_id=app.id,
+        doc_type=doc_type,
+        filename=documents.safe_filename(filename),
+        mime_type=mime,
+        size_bytes=len(data),
+        sha256=digest,
+        storage_key=key,
+        status="PENDING",
+        uploaded_by=p.user_id,
+    )
+    session.add(row)
+    app.updated_at = utcnow()
+    session.flush()
+    audit(
+        session,
+        p,
+        "kyc_document.uploaded",
+        "application_document",
+        row.id,
+        {"application_id": app.id, "doc_type": doc_type, "sha256": digest, "size_bytes": len(data)},
+        cid,
+    )
+    return application_document_view(row)
+
+
+def list_application_documents(session: Session, p: Principal, app_id: str) -> list[dict[str, Any]]:
+    app = get_application(session, p, app_id)
+    rows = session.scalars(
+        select(ApplicationDocument)
+        .where(ApplicationDocument.tenant_id == p.tenant_id, ApplicationDocument.application_id == app.id)
+        .order_by(ApplicationDocument.created_at.desc())
+    )
+    return [application_document_view(r) for r in rows]
+
+
+def application_document_file(
+    session: Session,
+    p: Principal,
+    store: DocumentStore,
+    app_id: str,
+    doc_id: str,
+) -> tuple[bytes, str, str]:
+    app = get_application(session, p, app_id)
+    row = session.scalar(
+        select(ApplicationDocument).where(
+            ApplicationDocument.tenant_id == p.tenant_id,
+            ApplicationDocument.application_id == app.id,
+            ApplicationDocument.id == doc_id,
+        )
+    )
+    if row is None:
+        raise not_found("Application document")
+    data = store.get(row.storage_key)
+    if hashlib.sha256(data).hexdigest() != row.sha256:
+        raise AppError(500, "DOCUMENT_INTEGRITY_FAILED", "Stored document does not match its recorded hash")
+    return data, row.mime_type, row.filename
+
+
+def review_application_document(
+    session: Session,
+    p: Principal,
+    app_id: str,
+    doc_id: str,
+    status: str,
+    reviewer_note: str | None,
+    cid: str | None,
+) -> dict[str, Any]:
+    p.require("application:review")
+    app = get_application(session, p, app_id)
+    row = session.scalar(
+        select(ApplicationDocument).where(
+            ApplicationDocument.tenant_id == p.tenant_id,
+            ApplicationDocument.application_id == app.id,
+            ApplicationDocument.id == doc_id,
+        )
+    )
+    if row is None:
+        raise not_found("Application document")
+    now = utcnow()
+    row.status = status
+    row.reviewer_note = (reviewer_note or "").strip() or None
+    row.reviewed_by = p.user_id
+    row.reviewed_at = now
+    app.updated_at = now
+    session.flush()
+    audit(
+        session,
+        p,
+        "kyc_document.reviewed",
+        "application_document",
+        row.id,
+        {"application_id": app.id, "status": status},
+        cid,
+    )
+    return application_document_view(row)
 
 
 def _latest_decisions(session: Session, tenant_id: str, app_ids: list[str]) -> dict[str, Decision]:
@@ -293,6 +678,9 @@ def evaluate_application(session: Session, p: Principal, app_id: str, idempotenc
             return existing, False
 
     applicant = ApplicantInput.model_validate_json(app.input_json)
+    from app.application.verification import apply_verified
+
+    applicant, verified = apply_verified(session, p.tenant_id, app.id, applicant)
     tenant = session.get(Tenant, p.tenant_id)
     assert tenant is not None
     candidates = _published_policies(session, p.tenant_id)
@@ -329,8 +717,12 @@ def evaluate_application(session: Session, p: Principal, app_id: str, idempotenc
         "application_id": app.id,
         "product": tenant.default_product,
         "input": applicant.model_dump(mode="json"),
-        "input_provenance": {"source": "applicant_self_declared", "captured_for": app.applicant_user_id,
-                             "application_row_version": app.row_version, "verified": False},
+        "input_provenance": {"source": ("applicant_declared_with_verified_overrides" if verified["verified"]
+                                        else "applicant_self_declared"),
+                             "captured_for": app.applicant_user_id,
+                             "application_row_version": app.row_version, "verified": verified["verified"],
+                             "verified_fields": verified["verified_fields"],
+                             "kyc_verified": verified["kyc_verified"]},
         "policy": policy_meta,
         "clauses": clauses,
         "model": model_output,
@@ -550,6 +942,128 @@ def get_vehicle(session: Session, p: Principal, vehicle_id: str) -> dict[str, An
     return vehicle_view(v, all_prices)
 
 
+def create_vehicle(
+    session: Session,
+    p: Principal,
+    data: dict[str, Any],
+    today: date,
+    cid: str | None,
+) -> dict[str, Any]:
+    p.require("vehicle:write")
+    slug = re.sub(
+        r"[^a-z0-9]+",
+        "-",
+        f"{data['make']}-{data['model']}-{data['variant']}".lower(),
+    ).strip("-")[:48] or "vehicle"
+    vid = slug if session.get(Vehicle, slug) is None else f"{slug}-{new_id()[:6]}"
+    specs = {
+        k: v
+        for k, v in {
+            "power_kw": data.get("power_kw"),
+            "claimed_efficiency": data.get("claimed_efficiency"),
+            "warranty": data.get("warranty"),
+            "service_interval": data.get("service_interval") or "12 months / 10,000 km",
+            "colours": data.get("colours") or ["Pearl White", "Metallic Grey"],
+            "features": data.get("features") or ["6 airbags", "ABS with EBD"],
+        }.items()
+        if v is not None
+    }
+    v = Vehicle(
+        id=vid,
+        make=data["make"].strip(),
+        model=data["model"].strip(),
+        variant=data["variant"].strip(),
+        body_type=data["body_type"],
+        fuel_type=data["fuel_type"],
+        category=data["category"],
+        transmission=data["transmission"],
+        seating=int(data["seating"]),
+        specs_json=canonical_json(specs),
+        source="lender_catalogue_admin",
+        source_ref=f"admin:{p.user_id}",
+    )
+    session.add(v)
+    session.flush()
+    pdate = data.get("price_date") or today
+    pr = VehiclePrice(
+        vehicle_id=v.id,
+        region=data["region"],
+        currency=data["currency"],
+        ex_showroom=fmt(Decimal(str(data["ex_showroom"]))) or "0.00",
+        registration=fmt(Decimal(str(data["registration"]))) if data.get("registration") is not None else None,
+        insurance=fmt(Decimal(str(data["insurance"]))) if data.get("insurance") is not None else None,
+        other_charges=fmt(Decimal(str(data["other_charges"]))) if data.get("other_charges") is not None else None,
+        price_date=pdate,
+        source=f"lender_catalogue_admin ({p.user_id})",
+    )
+    session.add(pr)
+    session.flush()
+    audit(
+        session,
+        p,
+        "vehicle.created",
+        "vehicle",
+        v.id,
+        {"make": v.make, "model": v.model, "variant": v.variant, "region": pr.region, "ex_showroom": pr.ex_showroom},
+        cid,
+    )
+    return vehicle_view(v, [pr])
+
+
+def upsert_vehicle_price(
+    session: Session,
+    p: Principal,
+    vehicle_id: str,
+    data: dict[str, Any],
+    today: date,
+    cid: str | None,
+) -> dict[str, Any]:
+    p.require("vehicle:write")
+    v = session.get(Vehicle, vehicle_id)
+    if v is None:
+        raise not_found("Vehicle")
+    pdate = data.get("price_date") or today
+    existing = session.scalar(
+        select(VehiclePrice).where(
+            VehiclePrice.vehicle_id == v.id,
+            VehiclePrice.region == data["region"],
+            VehiclePrice.price_date == pdate,
+        )
+    )
+    if existing is not None:
+        existing.currency = data["currency"]
+        existing.ex_showroom = fmt(Decimal(str(data["ex_showroom"]))) or "0.00"
+        existing.registration = fmt(Decimal(str(data["registration"]))) if data.get("registration") is not None else None
+        existing.insurance = fmt(Decimal(str(data["insurance"]))) if data.get("insurance") is not None else None
+        existing.other_charges = fmt(Decimal(str(data["other_charges"]))) if data.get("other_charges") is not None else None
+        existing.source = f"lender_catalogue_admin ({p.user_id})"
+    else:
+        session.add(
+            VehiclePrice(
+                vehicle_id=v.id,
+                region=data["region"],
+                currency=data["currency"],
+                ex_showroom=fmt(Decimal(str(data["ex_showroom"]))) or "0.00",
+                registration=fmt(Decimal(str(data["registration"]))) if data.get("registration") is not None else None,
+                insurance=fmt(Decimal(str(data["insurance"]))) if data.get("insurance") is not None else None,
+                other_charges=fmt(Decimal(str(data["other_charges"]))) if data.get("other_charges") is not None else None,
+                price_date=pdate,
+                source=f"lender_catalogue_admin ({p.user_id})",
+            )
+        )
+    session.flush()
+    audit(
+        session,
+        p,
+        "vehicle.price_updated",
+        "vehicle",
+        v.id,
+        {"region": data["region"], "price_date": pdate.isoformat(), "ex_showroom": str(data["ex_showroom"])},
+        cid,
+    )
+    return get_vehicle(session, p, v.id)
+
+
 def affordable_vehicles(session: Session, p: Principal, decision_id: str, as_of: date, body_type: str | None,
                         fuel_type: str | None, status: str | None) -> dict[str, Any]:
     d = get_decision(session, p, decision_id)
@@ -614,12 +1128,18 @@ def dashboard(session: Session, p: Principal, today: date) -> dict[str, Any]:
     vehicles = session.scalar(select(func.count()).select_from(Vehicle)) or 0
     policies = session.scalar(select(func.count()).select_from(PolicyVersion).where(
         PolicyVersion.tenant_id == p.tenant_id, PolicyVersion.status == "PUBLISHED")) or 0
+    pending_officer_review = sum(1 for a in apps if a.review_status in {"SUBMITTED", "MANUAL_REVIEW_REQUESTED"})
+    officer_approved = sum(1 for a in apps if a.review_status == "OFFICER_APPROVED")
+    docs_requested = sum(1 for a in apps if a.review_status == "DOCS_REQUESTED")
     return {
         "applications_total": len(apps),
         "approved": outcomes.get("APPROVED", 0),
         "rejected": outcomes.get("REJECTED", 0),
         "incomplete": outcomes.get("INCOMPLETE", 0) + sum(1 for a in apps if a.id not in latest),
         "needs_review": outcomes.get("NEEDS_REVIEW", 0),
+        "pending_officer_review": pending_officer_review,
+        "officer_approved": officer_approved,
+        "docs_requested": docs_requested,
         "approval_rate": round(outcomes.get("APPROVED", 0) / max(1, len(latest)), 4),
         "total_eligible_principal": str(sum(approved, Decimal(0))),
         "average_eligible_principal": str((sum(approved, Decimal(0)) / len(approved)).quantize(Decimal("0.01")))
@@ -633,6 +1153,36 @@ def dashboard(session: Session, p: Principal, today: date) -> dict[str, Any]:
                    "rejected": [by_kind["REJECTED"].get(d, 0) for d in days],
                    "incomplete": [by_kind["INCOMPLETE"].get(d, 0) for d in days],
                    "needs_review": [by_kind["NEEDS_REVIEW"].get(d, 0) for d in days]},
+    }
+
+
+def live_state(session: Session, p: Principal) -> dict[str, Any]:
+    apps_q = select(Application).where(Application.tenant_id == p.tenant_id)
+    if not p.has("application:read_all"):
+        apps_q = apps_q.where(Application.applicant_user_id == p.user_id)
+    apps = list(session.scalars(apps_q)) if (p.has("application:read_all") or p.has("application:read_own")) else []
+    latest_updated = max((a.updated_at for a in apps), default=None)
+    vehicles_count = session.scalar(select(func.count()).select_from(Vehicle)) or 0
+    prices_count = session.scalar(select(func.count()).select_from(VehiclePrice)) or 0
+    latest_audit_id = None
+    if p.has("audit:read"):
+        latest_audit_id = session.scalar(
+            select(AuditEvent.id)
+            .where(AuditEvent.tenant_id == p.tenant_id)
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+            .limit(1)
+        )
+    return {
+        "tenant_id": p.tenant_id,
+        "applications_count": len(apps),
+        "pending_officer_review": sum(
+            1 for a in apps if a.review_status in {"SUBMITTED", "MANUAL_REVIEW_REQUESTED"}
+        ),
+        "docs_requested": sum(1 for a in apps if a.review_status == "DOCS_REQUESTED"),
+        "latest_application_updated_at": _iso(latest_updated) if latest_updated else None,
+        "vehicles_count": vehicles_count,
+        "prices_count": prices_count,
+        "latest_audit_id": latest_audit_id,
     }
 
 

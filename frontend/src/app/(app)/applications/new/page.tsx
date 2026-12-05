@@ -378,12 +378,30 @@ function ApplicationForm() {
           )}
 
           <div className="fieldset-title">Location</div>
-          {select("currency", "Currency", [["INR", "INR – Indian Rupee"]])}
-          {select("jurisdiction", "Country", [["IN", "India"]])}
-          {select("region", "Registration state", [
-            ["IN-MH", "Maharashtra"],
-            ["IN-KA", "Karnataka"],
-            ["IN-DL", "Delhi"],
+          {select("currency", "Currency", [
+            ["INR", "INR – Indian Rupee"],
+            ["GBP", "GBP – British Pound"],
+            ["AED", "AED – UAE Dirham"],
+            ["AUD", "AUD – Australian Dollar"],
+            ["USD", "USD – US Dollar"],
+            ["CAD", "CAD – Canadian Dollar"],
+            ["EUR", "EUR – Euro"],
+          ])}
+          {select("jurisdiction", "Country", [
+            ["IN", "India"],
+            ["GB", "United Kingdom"],
+            ["AE", "United Arab Emirates"],
+            ["AU", "Australia"],
+            ["US", "United States"],
+            ["CA", "Canada"],
+          ])}
+          {select("region", "Registration region / state", [
+            ["IN-MH", "India · Maharashtra"],
+            ["IN-KA", "India · Karnataka"],
+            ["IN-DL", "India · Delhi"],
+            ["GB-LON", "UK · Greater London"],
+            ["AE-DXB", "UAE · Dubai"],
+            ["AU-NSW", "Australia · New South Wales"],
           ])}
 
           <div className="fieldset-title">Vehicle preferences (optional)</div>

@@ -54,12 +54,25 @@ export default async function LoginPage({
                 provider (OIDC Authorization Code + PKCE). Tokens stay on the
                 server; your browser only holds an HttpOnly session cookie.
               </p>
-              <a className="btn primary" href="/api/auth/login">
-                Sign in with single sign-on
-              </a>
+              <div className="btn-row">
+                <a className="btn primary" href="/api/auth/login">
+                  Sign in with single sign-on
+                </a>
+                <a className="btn ghost" href="/signup">
+                  Start 14-day dealer trial
+                </a>
+              </div>
             </>
           ) : (
-            <DevLogin />
+            <>
+              <DevLogin />
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #e5e9f2" }}>
+                <span className="small muted">New dealership or auto broker? </span>
+                <a href="/signup" className="small" style={{ fontWeight: 600 }}>
+                  Start a 14-day free trial →
+                </a>
+              </div>
+            </>
           )}
         </div>
       </section>

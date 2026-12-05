@@ -113,11 +113,14 @@ def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.
     return x_train, x_test, y_train, y_test
 
 
-def compare(x_train: pd.DataFrame, y_train: np.ndarray) -> tuple[pd.DataFrame, dict[str, Pipeline]]:
+def compare(x_train: pd.DataFrame, y_train: np.ndarray,
+            algorithms: tuple[str, ...] | None = None) -> tuple[pd.DataFrame, dict[str, Pipeline]]:
     """Tunes each candidate with 5-fold CV, then scores out-of-fold probabilities with the cost metric."""
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
     rows, fitted = [], {}
     for name, (pipe, grid) in candidates().items():
+        if algorithms and name not in algorithms:
+            continue
         search = GridSearchCV(pipe, grid, scoring="roc_auc", cv=cv, n_jobs=-1).fit(x_train, y_train)
         oof = cross_val_predict(search.best_estimator_, x_train, y_train, cv=cv, method="predict_proba")[:, 1]
         threshold = best_threshold(y_train, oof)
@@ -147,29 +150,67 @@ def save(model: Pipeline, card: dict[str, Any], models_dir: Path) -> None:
     (models_dir / "model_card.json").write_text(json.dumps(card, indent=2) + "\n", "utf-8")
 
 
-def train_and_save(raw_csv: Path, processed_csv: Path, models_dir: Path) -> dict[str, Any]:
-    raw = pd.read_csv(raw_csv)
+REQUIRED_COLUMNS = ("application_id", "monthly_income", "credit_score", "employment_category", "employment_months",
+                    "existing_emi", "active_loans", "requested_amount", "tenure_months", "down_payment", "loan_status")
+MIN_ROWS = 500
+MIN_PER_CLASS = 50
+
+
+def validate_dataset(raw: pd.DataFrame) -> list[str]:
+    """Schema and sufficiency checks for a lender-supplied historical dataset."""
+    problems = [f"missing column '{c}'" for c in REQUIRED_COLUMNS if c not in raw.columns]
+    if problems:
+        return problems
+    labels = set(raw["loan_status"].dropna().astype(str).unique())
+    if not labels <= {"Approved", "Rejected"}:
+        problems.append(f"loan_status must be Approved or Rejected (found {sorted(labels - {'Approved', 'Rejected'})[:5]})")
+    if len(raw) < MIN_ROWS:
+        problems.append(f"at least {MIN_ROWS} rows are required (found {len(raw)})")
+    counts = raw["loan_status"].value_counts()
+    for label in ("Approved", "Rejected"):
+        if int(counts.get(label, 0)) < MIN_PER_CLASS:
+            problems.append(f"at least {MIN_PER_CLASS} '{label}' rows are required")
+    for col in ("monthly_income", "credit_score", "existing_emi", "requested_amount", "tenure_months"):
+        if not pd.api.types.is_numeric_dtype(raw[col]):
+            problems.append(f"column '{col}' must be numeric")
+    return problems
+
+
+def train_from_frame(raw: pd.DataFrame, name: str, version: str, source_name: str, source_sha256: str,
+                     algorithms: tuple[str, ...] | None = None) -> tuple[Pipeline, dict[str, Any], pd.DataFrame,
+                                                                          dict[str, Any]]:
+    """Trains, selects and evaluates a model. Returns (model, card, cleaned data, validation report)."""
+    from app.ml.validation import validation_report
+
     df = clean(raw)
-    processed_csv.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(processed_csv, index=False)
     x_train, x_test, y_train, y_test = split(df)
-    table, fitted = compare(x_train, y_train)
+    table, fitted = compare(x_train, y_train, algorithms)
     chosen = str(table.iloc[0]["model"])
     threshold = float(table.iloc[0]["cv_threshold"])
     model = fitted[chosen]
     test_proba = model.predict_proba(x_test)[:, 1]
     card = {
-        "name": "vla-eligibility", "version": datetime.now(timezone.utc).strftime("%Y.%m.%d"),
+        "name": name, "version": version,
         "algorithm": chosen, "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sklearn_version": sklearn.__version__, "features": FEATURES, "positive_class": "Approved",
         "decision_threshold": threshold,
         "cost_assumption": {"false_approval": COST_FALSE_APPROVAL, "false_rejection": COST_FALSE_REJECTION},
-        "training_data": {"file": raw_csv.name, "sha256": hashlib.sha256(raw_csv.read_bytes()).hexdigest(),
+        "training_data": {"file": source_name, "sha256": source_sha256,
                           "rows_raw": int(len(raw)), "rows_clean": int(len(df)), "train_rows": int(len(x_train)),
                           "test_rows": int(len(x_test)), "approval_rate": round(float(df["approved"].mean()), 4)},
         "comparison_cv": table.round(4).to_dict("records"),
         "test_metrics": metrics(y_test, test_proba, threshold),
         "reference_values": reference_values(x_train),
     }
+    report = validation_report(raw, df, x_train, x_test, y_test, test_proba, threshold, card["test_metrics"])
+    return model, card, df, report
+
+
+def train_and_save(raw_csv: Path, processed_csv: Path, models_dir: Path) -> dict[str, Any]:
+    raw = pd.read_csv(raw_csv)
+    model, card, df, _ = train_from_frame(raw, "vla-eligibility", datetime.now(timezone.utc).strftime("%Y.%m.%d"),
+                                          raw_csv.name, hashlib.sha256(raw_csv.read_bytes()).hexdigest())
+    processed_csv.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(processed_csv, index=False)
     save(model, card, models_dir)
     return card

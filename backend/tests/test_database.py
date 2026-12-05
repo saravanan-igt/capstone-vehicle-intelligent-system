@@ -44,7 +44,32 @@ def test_legacy_create_all_database_is_stamped_and_upgraded(tmp_path: Path) -> N
         tables = set(inspect(conn).get_table_names())
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
     engine.dispose()
-    assert {"user_identities", "outbox_events"} <= tables and version == "0005_explanation_sources"
+    assert {"user_identities", "outbox_events", "application_documents", "loan_contracts", "model_versions",
+            "widget_leads"} <= tables
+    assert version == "0008_global_saas_platform"
+
+
+def test_upgrade_keeps_existing_lender_data(tmp_path: Path) -> None:
+    """Upgrading a populated database must not rebuild referenced tables (SQLite enforces foreign keys)."""
+    engine = make_engine(f"sqlite:///{tmp_path / 'populated.db'}")
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0006_interactive_workflow")
+        conn.execute(text("INSERT INTO tenants (id, name, kind, default_product, currency, jurisdiction, created_at) "
+                          "VALUES ('t-x', 'X', 'lender', 'p', 'INR', 'IN', CURRENT_TIMESTAMP)"))
+        conn.execute(text("INSERT INTO users (id, email, display_name) VALUES ('u-x', 'x@x.test', 'X')"))
+        conn.execute(text("INSERT INTO memberships (id, user_id, tenant_id, role) VALUES ('m1', 'u-x', 't-x', "
+                          "'applicant')"))
+        conn.execute(text("INSERT INTO applications (id, tenant_id, applicant_user_id, status, input_json, "
+                          "row_version, created_at, updated_at) VALUES ('a1', 't-x', 'u-x', 'DRAFT', '{}', 1, "
+                          "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"))
+    migrate(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT status FROM tenants WHERE id = 't-x'")).scalar_one() == "ACTIVE"
+        assert conn.execute(text("SELECT count(*) FROM applications")).scalar_one() == 1
+    engine.dispose()
 
 
 @postgres_only

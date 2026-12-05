@@ -57,6 +57,13 @@ spec:
                   secretKeyRef:
                     { name: vla-secrets, key: GEMINI_API_KEY, optional: true },
                 }
+            # Required when APP_ENV is staging/production (encryption of personal data at rest).
+            - name: DATA_ENCRYPTION_KEYS
+              valueFrom:
+                {
+                  secretKeyRef:
+                    { name: vla-secrets, key: DATA_ENCRYPTION_KEYS, optional: true },
+                }
           resources:
             requests: { cpu: 250m, memory: 384Mi }
             limits: { memory: 768Mi }

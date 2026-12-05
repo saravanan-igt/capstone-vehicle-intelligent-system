@@ -64,6 +64,18 @@ class EligibilityModel:
         model._frame = pd.DataFrame  # type: ignore[attr-defined]
         return model
 
+    @classmethod
+    def from_bytes(cls, data: bytes, card: dict[str, Any]) -> "EligibilityModel":
+        """Loads a tenant artifact. Callers must verify `data` against the recorded SHA-256 first."""
+        import io
+
+        import joblib
+        import pandas as pd
+
+        model = cls(joblib.load(io.BytesIO(data)), card)
+        model._frame = pd.DataFrame  # type: ignore[attr-defined]
+        return model
+
     def _proba(self, rows: list[dict[str, Any]]) -> list[float]:
         frame = self._frame(rows, columns=FEATURES)  # type: ignore[attr-defined]
         return [float(p) for p in self._pipeline.predict_proba(frame)[:, 1]]
