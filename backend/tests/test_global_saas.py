@@ -321,3 +321,116 @@ def test_merchant_of_record_billing_checkout_and_signed_webhook(client: TestClie
     )
     assert ok.status_code == 200
     assert ok.json()["subscription_plan"] == "enterprise" and ok.json()["subscription_status"] == "ACTIVE"
+
+    # Native Paddle (`Paddle-Signature: ts=...;h1=...`) and Lemon Squeezy (`X-Signature`) headers also verify
+    import hashlib
+    import hmac
+    import time
+
+    ts = str(int(time.time()))
+    paddle_h1 = hmac.new(secret.encode(), f"{ts}:".encode() + payload, hashlib.sha256).hexdigest()
+    p_ok = client.post(
+        "/v1/saas/webhooks/t-northwind/billing",
+        content=payload,
+        headers={"Content-Type": "application/json", "Paddle-Signature": f"ts={ts};h1={paddle_h1}"},
+    )
+    assert p_ok.status_code == 200
+
+    ls_sig = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
+    ls_ok = client.post(
+        "/v1/saas/webhooks/t-northwind/billing",
+        content=payload,
+        headers={"Content-Type": "application/json", "X-Signature": ls_sig},
+    )
+    assert ls_ok.status_code == 200
+
+
+def test_widget_cors_preflight_rls_token_and_self_serve_signup(client: TestClient) -> None:
+    # 1. Cross-origin CORS preflight OPTIONS returns 204 with Access-Control-Allow-Origin
+    pre = client.options(
+        "/v1/widget/wk_thames_uk_demo/simulate",
+        headers={"Origin": "https://dealer-site.example"},
+    )
+    assert pre.status_code == 204
+    assert pre.headers["access-control-allow-origin"] == "https://dealer-site.example"
+
+    # 2. Self-serve dealership trial signup provisions isolated tenant, published policy & working widget
+    su = client.post(
+        "/v1/saas/signup",
+        json={
+            "company_name": "Apex Motors London",
+            "admin_name": "Alex Taylor",
+            "admin_email": "alex@apexmotors.test",
+            "market": "GB",
+            "whatsapp_number": "+447700900555",
+            "plan": "starter",
+        },
+    )
+    assert su.status_code == 201
+    created = su.json()
+    wk = created["widget_public_key"]
+    assert created["currency"] == "GBP" and created["subscription_status"] == "TRIALING"
+
+    # 3. Newly signed-up dealer's widget works immediately and generates RLS-prefixed WhatsApp token
+    cfg = client.get(f"/v1/widget/{wk}/config")
+    assert cfg.status_code == 200 and cfg.json()["brand_name"] == "Apex Motors London"
+
+    lead = client.post(
+        f"/v1/widget/{wk}/leads",
+        json={
+            "buyer_name": "Jordan Lee",
+            "buyer_phone": "+447700900888",
+            "preferred_channel": "whatsapp",
+            "consent_agreed": True,
+            "applicant": {
+                "income_amount": "4200",
+                "income_frequency": "monthly",
+                "credit_score": 730,
+                "score_provider": "EXPERIAN",
+                "employment_category": "salaried",
+                "employment_months": 24,
+                "existing_monthly_obligations": "300",
+                "active_loans": 1,
+                "requested_principal": "22000",
+                "requested_tenure_months": 48,
+                "down_payment_available": "3000",
+                "currency": "GBP",
+                "jurisdiction": "GB",
+                "region": "GB-LON",
+            },
+            "structure": "uk_pcp",
+            "target_vehicle_price": "25000",
+        },
+    )
+    assert lead.status_code == 201
+    token = lead.json()["whatsapp_token"]
+    assert token.startswith(f"{created['tenant_id']}.wa_")
+    resumed = client.get(f"/v1/widget/whatsapp/{token}")
+    assert resumed.status_code == 200 and resumed.json()["brand_name"] == "Apex Motors London"
+
+    # 4. Paid non-trial Starter plan enforces Pro feature gating on Beat My Quote
+    admin_hdr = as_user(created["admin_user_id"], created["tenant_id"])
+    secret = "whsec_starter_gate_secret_999"
+    client.put(
+        "/v1/tenant/integrations/billing_mor",
+        headers=admin_hdr,
+        json={"provider": "http", "mode": "sandbox", "config": {"url": "https://billing.test"}, "secret": secret},
+    )
+    ev = json.dumps({
+        "event_type": "subscription.activated",
+        "plan": "starter",
+        "subscription_id": "sub_starter_1",
+        "provider": "paddle",
+    }).encode()
+    sig = sign_payload(secret, ev)
+    assert client.post(
+        f"/v1/saas/webhooks/{created['tenant_id']}/billing",
+        content=ev,
+        headers={"Content-Type": "application/json", **sig},
+    ).status_code == 200
+
+    gated = client.post(
+        f"/v1/widget/{wk}/beat-my-quote",
+        json={"financed_amount": "20000", "rival_apr_percent": "11.5", "tenure_months": 48},
+    )
+    assert gated.status_code == 402 and gated.json()["error"]["code"] == "PLAN_UPGRADE_REQUIRED"

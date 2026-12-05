@@ -76,11 +76,13 @@ const CURRENCY_DEFAULTS: Record<string, CurrencyPreset> = {
 function WidgetInner() {
   const { widgetKey } = useParams<{ widgetKey: string }>();
   const search = useSearchParams();
-  const apiBase = (
-    search.get("api") ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8000"
-  ).replace(/\/$/, "");
+  // Default to Next.js same-origin `/api/widget` proxy so the widget works behind any reverse proxy/ingress
+  // without exposing the FastAPI container publicly or hardcoding localhost.
+  const apiBase = (search.get("api") || "/api/widget").replace(/\/$/, "");
+  const widgetUrl = (suffix: string) =>
+    apiBase.endsWith("/api/widget")
+      ? `${apiBase}/${encodeURIComponent(widgetKey)}/${suffix}`
+      : `${apiBase}/v1/widget/${encodeURIComponent(widgetKey)}/${suffix}`;
 
   const [cfg, setCfg] = useState<WidgetConfig | null>(null);
   const [cfgErr, setCfgErr] = useState<string | null>(null);
@@ -121,7 +123,7 @@ function WidgetInner() {
   const [leadBusy, setLeadBusy] = useState(false);
 
   useEffect(() => {
-    fetch(`${apiBase}/v1/widget/${encodeURIComponent(widgetKey)}/config`)
+    fetch(widgetUrl("config"))
       .then(async (r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return (await r.json()) as WidgetConfig;
@@ -170,7 +172,7 @@ function WidgetInner() {
     setSimBusy(true);
     try {
       const res = await fetch(
-        `${apiBase}/v1/widget/${encodeURIComponent(widgetKey)}/simulate`,
+        widgetUrl("simulate"),
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -199,7 +201,7 @@ function WidgetInner() {
   async function checkRivalQuote(e: React.FormEvent) {
     e.preventDefault();
     const res = await fetch(
-      `${apiBase}/v1/widget/${encodeURIComponent(widgetKey)}/beat-my-quote`,
+      widgetUrl("beat-my-quote"),
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -223,7 +225,7 @@ function WidgetInner() {
     setJacketBusy(true);
     try {
       const res = await fetch(
-        `${apiBase}/v1/widget/${encodeURIComponent(widgetKey)}/deal-jacket`,
+        widgetUrl("deal-jacket"),
         {
           method: "POST",
           headers: { "Content-Type": file.type || "application/pdf" },
@@ -251,7 +253,7 @@ function WidgetInner() {
     setLeadBusy(true);
     try {
       const res = await fetch(
-        `${apiBase}/v1/widget/${encodeURIComponent(widgetKey)}/leads`,
+        widgetUrl("leads"),
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

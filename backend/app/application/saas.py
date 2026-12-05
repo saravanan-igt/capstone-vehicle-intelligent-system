@@ -9,15 +9,17 @@
 8. No-Code Policy Builder (visual rate-sheet & matrix generator into validated PolicyDocument)"""
 
 import hashlib
+import hmac
 import json
 import re
 import secrets
-from datetime import date
+import time
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.application import services as svc
@@ -61,6 +63,8 @@ PLANS: dict[str, dict[str, Any]] = {
     "starter": {
         "name": "Broker Starter",
         "monthly_usd": 79,
+        "monthly_lead_limit": 250,
+        "pro_features": False,
         "features": [
             "Embeddable AI Pre-Qualification Widget",
             "Deterministic Global Financing Modes & Approval-Rescue Simulator",
@@ -71,6 +75,8 @@ PLANS: dict[str, dict[str, Any]] = {
     "pro": {
         "name": "Dealership & Broker Pro",
         "monthly_usd": 199,
+        "monthly_lead_limit": 2500,
+        "pro_features": True,
         "features": [
             "Everything in Starter",
             "'Drop-a-PDF' & No-Code Multi-Lender Matrix Engine",
@@ -82,12 +88,79 @@ PLANS: dict[str, dict[str, Any]] = {
     "enterprise": {
         "name": "Fleet & Multi-Rooftop Group",
         "monthly_usd": 499,
+        "monthly_lead_limit": None,
+        "pro_features": True,
         "features": [
             "Unlimited rooftops, custom OIDC staff SSO, dedicated KMS & lender-trained ML risk models",
             "Priority SLA & custom automotive CRM adapters (VinSolutions / DealerSocket)",
         ],
     },
 }
+
+
+def enforce_lead_quota(session: Session, ts: TenantSettings) -> None:
+    """Enforces monthly widget lead quota per subscription tier."""
+    plan = PLANS.get(ts.subscription_plan or "starter", PLANS["starter"])
+    limit = plan.get("monthly_lead_limit")
+    if limit is None:
+        return
+    now = datetime.now(timezone.utc)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    used = (
+        session.scalar(
+            select(func.count())
+            .select_from(WidgetLead)
+            .where(WidgetLead.tenant_id == ts.tenant_id, WidgetLead.created_at >= month_start)
+        )
+        or 0
+    )
+    if used >= limit:
+        raise AppError(
+            402,
+            "PLAN_LIMIT_EXCEEDED",
+            f"Monthly lead limit ({limit}) reached for the {plan['name']} plan. Upgrade to Pro for higher volume.",
+        )
+
+
+def enforce_pro_feature(ts: TenantSettings, feature_name: str) -> None:
+    """Gates Pro/Enterprise capabilities when a tenant is on a paid non-trial Starter plan."""
+    if ts.subscription_status == "TRIALING":
+        return
+    plan = PLANS.get(ts.subscription_plan or "starter", PLANS["starter"])
+    if not plan.get("pro_features"):
+        raise AppError(
+            402,
+            "PLAN_UPGRADE_REQUIRED",
+            f"{feature_name} requires the Dealership & Broker Pro or Enterprise plan.",
+        )
+
+
+def verify_paddle_signature(secret: str, body: bytes, header_val: str, tolerance_s: int = 300) -> bool:
+    """Verifies Paddle Billing native `Paddle-Signature: ts=<unix>;h1=<hex>` HMAC-SHA256 header."""
+    parts: dict[str, str] = {}
+    for seg in header_val.split(";"):
+        if "=" in seg:
+            k, v = seg.split("=", 1)
+            parts[k.strip()] = v.strip()
+    ts_str, h1 = parts.get("ts"), parts.get("h1")
+    if not ts_str or not h1:
+        return False
+    try:
+        ts = int(ts_str)
+    except ValueError:
+        return False
+    if abs(time.time() - ts) > tolerance_s:
+        return False
+    expected = hmac.new(secret.encode(), f"{ts_str}:".encode() + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, h1)
+
+
+def verify_lemonsqueezy_signature(secret: str, body: bytes, signature: str) -> bool:
+    """Verifies Lemon Squeezy native `X-Signature` hex HMAC-SHA256 digest of the raw body."""
+    if not signature:
+        return False
+    expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature.strip().lower())
 
 
 def resolve_widget_tenant(session: Session, widget_key: str) -> tuple[Tenant, TenantSettings]:
@@ -575,6 +648,7 @@ def capture_widget_lead(
     assert consent is not None
 
     bind_tenant(session, tenant.id)
+    enforce_lead_quota(session, ts)
     sim = simulate_financing_and_rescue(
         session,
         tenant.id,
@@ -590,7 +664,8 @@ def capture_widget_lead(
     )
     rescue = sim["approval_rescue"]
     quote_dict = sim["selected_structure"]
-    wa_token = f"wa_{secrets.token_urlsafe(18)}"
+    # Prefix token with tenant_id so PostgreSQL RLS can bind_tenant() before querying widget_leads
+    wa_token = f"{tenant.id}.wa_{secrets.token_urlsafe(14)}"
     clean_jacket, _ = scrub_payload(deal_jacket) if deal_jacket else (None, [])
 
     lead = WidgetLead(
@@ -713,8 +788,13 @@ def update_lead_status(session: Session, p: Principal, lead_id: str, status: str
 
 
 def resume_whatsapp_session(session: Session, whatsapp_token: str) -> dict[str, Any]:
-    """Allows a buyer or WhatsApp webhook bot to resume a saved breakdown via the continuation token."""
-    # Look up across shared connection when RLS is not yet bound, or within bound tenant
+    """Allows a buyer or WhatsApp webhook bot to resume a saved breakdown via the continuation token.
+    Binds tenant_id from the prefixed token (`<tenant_id>.wa_<secret>`) so PostgreSQL RLS passes cleanly."""
+    if ".wa_" in whatsapp_token:
+        tenant_id = whatsapp_token.split(".wa_", 1)[0]
+        if session.get(Tenant, tenant_id) is None:
+            raise not_found("WhatsApp session")
+        bind_tenant(session, tenant_id)
     row = session.scalar(select(WidgetLead).where(WidgetLead.whatsapp_token == whatsapp_token))
     if row is None:
         raise not_found("WhatsApp session")
@@ -723,6 +803,127 @@ def resume_whatsapp_session(session: Session, whatsapp_token: str) -> dict[str, 
     return {
         "brand_name": ts.brand_name if ts and ts.brand_name else (tenant.name if tenant else "Auto Advisor"),
         "lead": lead_view(row),
+    }
+
+
+def self_serve_signup(
+    session: Session,
+    *,
+    company_name: str,
+    admin_name: str,
+    admin_email: str,
+    market: str,
+    whatsapp_number: str | None,
+    plan: str,
+    cid: str | None,
+) -> dict[str, Any]:
+    """Self-serve dealership / auto-broker 14-day trial onboarding: creates isolated tenant, white-label settings,
+    embeddable widget key, starter regional policy (PUBLISHED), and tenant_admin user."""
+    from app.application import admin as admin_svc
+    from app.infrastructure.models import AuditEvent, Membership
+    from app.seed.seed import POLICY_DIR
+
+    markets = {
+        "GB": ("GBP", "GB", "en-GB", "uk_pcp", "UK-AUTO-PCP-2026.1.json"),
+        "AE": ("AED", "AE", "en-AE", "uae_murabaha", "UAE-AUTO-MUR-2026.1.json"),
+        "AU": ("AUD", "AU", "en-AU", "au_novated", "AU-AUTO-NOV-2026.1.json"),
+        "US": ("USD", "US", "en-US", "standard_loan", "UK-AUTO-PCP-2026.1.json"),
+        "CA": ("CAD", "CA", "en-CA", "standard_loan", "UK-AUTO-PCP-2026.1.json"),
+        "IN": ("INR", "IN", "en-IN", "standard_loan", "NW-AUTO-STD-2026.1.json"),
+    }
+    if market not in markets:
+        raise unprocessable("INVALID_MARKET", f"Market must be one of {', '.join(markets)}")
+    if plan not in PLANS:
+        raise unprocessable("INVALID_PLAN", f"Plan must be one of {', '.join(PLANS)}")
+
+    currency, jurisdiction, locale, structure, tpl_file = markets[market]
+    slug = re.sub(r"[^a-z0-9]+", "-", company_name.lower()).strip("-")[:24] or "dealer"
+    tenant_id = f"t-{slug}-{new_id()[:6]}"
+    widget_key = f"wk_{slug[:12]}_{secrets.token_hex(6)}"
+
+    user = admin_svc._find_or_create_staff_user(session, admin_email, admin_name)
+    tenant = Tenant(
+        id=tenant_id,
+        name=company_name.strip()[:200],
+        kind="lender",
+        status="ACTIVE",
+        default_product="new-car-fixed",
+        currency=currency,
+        jurisdiction=jurisdiction,
+    )
+    session.add(tenant)
+    session.flush()
+
+    ts = TenantSettings(
+        tenant_id=tenant.id,
+        brand_name=tenant.name,
+        primary_color="#2b3ab0",
+        cooling_off_days=3,
+        widget_public_key=widget_key,
+        whatsapp_number=(whatsapp_number or "").strip()[:32] or None,
+        default_locale=locale,
+        default_financing_structure=structure,
+        subscription_plan=plan,
+        subscription_status="TRIALING",
+        regulatory_entity=f"{tenant.name} (self-serve trial)",
+        updated_by=user.id,
+    )
+    session.add(ts)
+    for role in ("tenant_admin", "loan_officer", "policy_admin"):
+        session.add(Membership(user_id=user.id, tenant_id=tenant.id, role=role))
+    session.flush()
+
+    bind_tenant(session, tenant.id)
+    source = PolicyDocument.model_validate_json((POLICY_DIR / tpl_file).read_text("utf-8"))
+    policy_code = f"{slug.upper().replace('-', '')[:12]}-AUTO"
+    doc = PolicyDocument.model_validate({
+        **source.model_dump(mode="json"),
+        "lender_name": tenant.name,
+        "currency": currency,
+        "jurisdiction": jurisdiction,
+        "synthetic": False,
+        "version": "1.0",
+        "policy_code": policy_code,
+    })
+    body = svc.canonical_json(doc.model_dump(mode="json"))
+    pv = PolicyVersion(
+        tenant_id=tenant.id,
+        policy_code=doc.policy_code,
+        version=doc.version,
+        product=doc.product,
+        status="PUBLISHED",
+        document_json=body,
+        content_sha256=svc.sha256(body),
+        effective_from=doc.effective_from,
+        effective_to=doc.effective_to,
+        created_by=user.id,
+        published_by=user.id,
+        published_at=utcnow(),
+    )
+    session.add(pv)
+    session.add(AuditEvent(
+        tenant_id=tenant.id,
+        actor_user_id=user.id,
+        action="tenant.self_serve_signup",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        correlation_id=cid,
+        details_json=json.dumps({"market": market, "plan": plan, "widget_key": widget_key}, sort_keys=True),
+    ))
+    session.flush()
+    return {
+        "tenant_id": tenant.id,
+        "brand_name": ts.brand_name,
+        "admin_user_id": user.id,
+        "admin_email": user.email,
+        "currency": currency,
+        "jurisdiction": jurisdiction,
+        "default_structure": structure,
+        "subscription_plan": plan,
+        "subscription_status": "TRIALING",
+        "widget_public_key": widget_key,
+        "policy_version_id": pv.id,
+        "embed_url": f"/embed/{widget_key}",
     }
 
 
@@ -905,8 +1106,11 @@ def embed_script_js(api_public_url: str, widget_key: str, primary_color: str, br
     safe_key = json.dumps(widget_key)
     return f"""(function(){{
   if(window.__vlaWidgetLoaded)return;window.__vlaWidgetLoaded=true;
-  var base={safe_base},key={safe_key},brand={safe_brand},color={safe_color};
-  var uiOrigin=document.currentScript&&document.currentScript.getAttribute("data-ui-origin")||window.location.origin;
+  var scriptEl=document.currentScript;
+  var scriptOrigin=scriptEl&&scriptEl.src?new URL(scriptEl.src,window.location.href).origin:{safe_base};
+  var uiOrigin=(scriptEl&&scriptEl.getAttribute("data-ui-origin"))||scriptOrigin;
+  var apiBase=(scriptEl&&scriptEl.getAttribute("data-api-base"))||(uiOrigin.replace(/\\/$/,"")+"/api/widget");
+  var key={safe_key},brand={safe_brand},color={safe_color};
   var btn=document.createElement("button");
   btn.type="button";
   btn.textContent="Check Finance & Monthly Payment • "+brand;
@@ -924,7 +1128,7 @@ def embed_script_js(api_public_url: str, widget_key: str, primary_color: str, br
   close.onclick=function(){{modal.style.display="none";}};
   modal.onclick=function(e){{if(e.target===modal)modal.style.display="none";}};
   btn.onclick=function(){{
-    if(!frame.src)frame.src=uiOrigin.replace(/\\/$/,"")+"/embed/"+encodeURIComponent(key)+"?api="+encodeURIComponent(base);
+    if(!frame.src)frame.src=uiOrigin.replace(/\\/$/,"")+"/embed/"+encodeURIComponent(key)+"?api="+encodeURIComponent(apiBase);
     modal.style.display="flex";
   }};
   box.appendChild(close);box.appendChild(frame);modal.appendChild(box);

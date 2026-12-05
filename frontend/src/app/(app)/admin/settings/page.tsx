@@ -172,7 +172,7 @@ export default function LenderSettingsPage() {
                   <span className="sub">Copy &amp; paste before &lt;/body&gt; on any dealer site</span>
                 </div>
                 <pre className="mono small" style={{ overflowX: "auto", margin: 0 }}>
-                  {`<script src="http://localhost:8000/v1/widget/${data.widget_public_key}/embed.js" data-ui-origin="http://localhost:3000" async></script>`}
+                  {`<script src="${typeof window !== "undefined" ? window.location.origin : ""}/api/widget/${data.widget_public_key}/embed.js" async></script>`}
                 </pre>
               </div>
             )}

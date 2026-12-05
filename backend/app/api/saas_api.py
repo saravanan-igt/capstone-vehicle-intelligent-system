@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.customer import auth_rate_limit
 from app.api.deps import correlation_id, get_brief_principal, get_principal, get_session
 from app.api.v1 import _read_limited
 from app.application import saas
@@ -22,10 +23,10 @@ from app.application import services as svc
 from app.application import verification
 from app.application.errors import AppError, unprocessable
 from app.application.security import Principal
-from app.domain.applicant import ApplicantInput
+from app.domain.applicant import ApplicantInput, missing_fields
 from app.domain.global_finance import FinancingStructure
 from app.infrastructure.db import bind_tenant
-from app.infrastructure.models import Tenant, TenantIntegration
+from app.infrastructure.models import Tenant, TenantIntegration, TenantSettings
 from app.integrations import verify_signature
 
 router = APIRouter(prefix="/v1")
@@ -34,7 +35,30 @@ SessionDep = Annotated[Session, Depends(get_session)]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
 FlexPrincipalDep = Annotated[Principal, Depends(get_brief_principal)]
 CidDep = Annotated[str | None, Depends(correlation_id)]
+SignupRateLimit = Annotated[None, Depends(auth_rate_limit)]
 Money = Annotated[Decimal, Field(ge=0, le=Decimal("100000000"), max_digits=14, decimal_places=2)]
+
+
+def _score_if_complete(request: Request, session: Session, tenant_id: str, applicant: ApplicantInput) -> float | None:
+    if missing_fields(applicant):
+        return None
+    model = request.app.state.models.resolve(session, tenant_id)
+    if model is None:
+        return None
+    try:
+        return model.score(applicant).probability
+    except Exception:
+        return None
+
+
+class SelfServeSignupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    company_name: str = Field(min_length=2, max_length=160)
+    admin_name: str = Field(min_length=2, max_length=120)
+    admin_email: str = Field(min_length=5, max_length=320)
+    market: Literal["GB", "AE", "AU", "US", "CA", "IN"] = "GB"
+    whatsapp_number: str | None = Field(default=None, max_length=32)
+    plan: Literal["starter", "pro", "enterprise"] = "pro"
 
 
 class SimulationRequest(BaseModel):
@@ -145,7 +169,39 @@ def _cors(response: Response, origin: str | None) -> None:
     response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
 
 
+# -------------------- Public Self-Serve SaaS Onboarding --------------------
+
+@router.post("/saas/signup", status_code=201, tags=["saas onboarding"])
+def public_signup(
+    body: SelfServeSignupRequest,
+    _rl: SignupRateLimit,
+    session: SessionDep,
+    cid: CidDep,
+) -> dict[str, Any]:
+    """Self-serve dealership/broker 14-day trial onboarding (rate-limited)."""
+    result = saas.self_serve_signup(
+        session,
+        company_name=body.company_name,
+        admin_name=body.admin_name,
+        admin_email=body.admin_email,
+        market=body.market,
+        whatsapp_number=body.whatsapp_number,
+        plan=body.plan,
+        cid=cid,
+    )
+    session.commit()
+    return result
+
+
 # -------------------- Public Embeddable Widget Endpoints --------------------
+
+@router.options("/widget/{rest:path}", tags=["embeddable widget"], include_in_schema=False)
+def widget_cors_preflight(rest: str, request: Request, response: Response) -> Response:
+    _cors(response, request.headers.get("origin"))
+    response.headers["Access-Control-Max-Age"] = "600"
+    response.status_code = 204
+    return response
+
 
 @router.get("/widget/{widget_key}/config", tags=["embeddable widget"])
 def get_widget_config(widget_key: str, request: Request, response: Response, session: SessionDep) -> dict[str, Any]:
@@ -188,8 +244,7 @@ def widget_simulate(
     tenant, ts = saas.resolve_widget_tenant(session, widget_key)
     saas.check_widget_origin(ts, origin)
     _cors(response, origin)
-    model = request.app.state.models.resolve(session, tenant.id)
-    prob = model.score(body.applicant).probability if (model and not body.applicant.income_amount is None and body.applicant.credit_score and body.applicant.employment_months is not None and body.applicant.requested_principal and body.applicant.requested_tenure_months and body.applicant.existing_monthly_obligations is not None and body.applicant.active_loans is not None and body.applicant.down_payment_available is not None and body.applicant.employment_category) else None
+    prob = _score_if_complete(request, session, tenant.id, body.applicant)
     return saas.simulate_financing_and_rescue(
         session,
         tenant.id,
@@ -216,6 +271,7 @@ def widget_beat_quote(
     origin = request.headers.get("origin")
     tenant, ts = saas.resolve_widget_tenant(session, widget_key)
     saas.check_widget_origin(ts, origin)
+    saas.enforce_pro_feature(ts, "'Beat My Quote' Analyzer")
     _cors(response, origin)
     return saas.analyze_rival_quote(
         session,
@@ -237,14 +293,29 @@ async def widget_deal_jacket(
     request: Request,
     response: Response,
     session: SessionDep,
+    cid: CidDep,
 ) -> dict[str, Any]:
     origin = request.headers.get("origin")
-    _, ts = saas.resolve_widget_tenant(session, widget_key)
+    tenant, ts = saas.resolve_widget_tenant(session, widget_key)
     saas.check_widget_origin(ts, origin)
+    saas.enforce_pro_feature(ts, "Zero-PII Deal Jacket Pre-Check")
     _cors(response, origin)
-    data = await _read_limited(request, request.app.state.settings.max_upload_bytes)
+    state = request.app.state
+    if not state.quota.allow_upload(tenant.id):
+        raise AppError(429, "RATE_LIMITED", "Too many uploads; try again in a minute")
+    data = await _read_limited(request, state.settings.max_upload_bytes)
+    widget_principal = Principal(
+        user_id="widget-guest",
+        email="widget@guest.local",
+        display_name="Widget Visitor",
+        tenant_id=tenant.id,
+        roles=frozenset({"applicant"}),
+        available_tenants=(tenant.id,),
+    )
+    bind_tenant(session, tenant.id)
+    await run_in_threadpool(verification.ensure_clean, session, state.settings, widget_principal, data, "widget-jacket", cid)
     mime = request.headers.get("content-type", "application/pdf")
-    return await run_in_threadpool(saas.build_zero_pii_deal_jacket, request.app.state.document_ai, data, mime)
+    return await run_in_threadpool(saas.build_zero_pii_deal_jacket, state.document_ai, data, mime)
 
 
 @router.post("/widget/{widget_key}/leads", status_code=201, tags=["embeddable widget"])
@@ -260,6 +331,7 @@ def widget_create_lead(
     tenant, ts = saas.resolve_widget_tenant(session, widget_key)
     saas.check_widget_origin(ts, origin)
     _cors(response, origin)
+    prob = _score_if_complete(request, session, tenant.id, body.applicant)
     view = saas.capture_widget_lead(
         session,
         request.app.state.settings,
@@ -276,7 +348,7 @@ def widget_create_lead(
         selected_vehicle_id=body.selected_vehicle_id,
         deal_jacket=body.deal_jacket,
         as_of=_today(request),
-        model_prob=0.92,
+        model_prob=prob,
         cid=cid,
     )
     session.commit()
@@ -502,8 +574,12 @@ async def billing_webhook(
     cid: CidDep,
     x_vla_timestamp: Annotated[str | None, Header()] = None,
     x_vla_signature: Annotated[str | None, Header()] = None,
+    paddle_signature: Annotated[str | None, Header(alias="Paddle-Signature")] = None,
+    x_signature: Annotated[str | None, Header(alias="X-Signature")] = None,
 ) -> dict[str, Any]:
-    """HMAC-SHA256 verified Merchant-of-Record subscription webhook (Paddle / Lemon Squeezy)."""
+    """HMAC-SHA256 verified Merchant-of-Record subscription webhook.
+    Accepts native Paddle (`Paddle-Signature: ts=...;h1=...`), native Lemon Squeezy (`X-Signature`),
+    or standard VLA (`X-VLA-Timestamp` + `X-VLA-Signature`) signatures."""
     tenant = session.get(Tenant, tenant_id)
     if tenant is None or tenant.kind != "lender":
         raise AppError(404, "NOT_FOUND", "Unknown tenant")
@@ -517,13 +593,16 @@ async def billing_webhook(
             TenantIntegration.kind == "billing_mor",
         )
     )
-    if (
-        integ is None
-        or not integ.secret
-        or not x_vla_timestamp
-        or not x_vla_signature
-        or not verify_signature(integ.secret, body, x_vla_timestamp, x_vla_signature)
-    ):
+    secret = integ.secret if integ else None
+    verified = False
+    if secret:
+        if paddle_signature:
+            verified = saas.verify_paddle_signature(secret, body, paddle_signature)
+        elif x_signature:
+            verified = saas.verify_lemonsqueezy_signature(secret, body, x_signature)
+        elif x_vla_timestamp and x_vla_signature:
+            verified = verify_signature(secret, body, x_vla_timestamp, x_vla_signature)
+    if not verified:
         raise AppError(401, "INVALID_SIGNATURE", "Billing webhook signature verification failed")
     try:
         ev = BillingWebhookEvent.model_validate(json.loads(body))
