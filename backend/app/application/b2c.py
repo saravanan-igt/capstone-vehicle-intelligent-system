@@ -348,3 +348,74 @@ def consume_ai_quota(customer: B2CCustomer) -> None:
         )
     customer.monthly_ai_runs_used += 1
     customer.updated_at = utcnow()
+
+
+def request_password_reset(session: Session, settings: Settings, *, email: str) -> dict[str, Any]:
+    """Generates a 15-minute signed password-reset token and emails it via AWS SES."""
+    norm_email = email.strip().lower()
+    customer = session.scalar(select(B2CCustomer).where(B2CCustomer.email == norm_email))
+    # Always return a generic message to avoid user enumeration
+    out: dict[str, Any] = {"sent": True, "message": "If an account exists for that email, a reset link has been sent."}
+    if customer is None:
+        return out
+    now = int(time.time())
+    reset_token = jwt.encode(
+        {"sub": customer.id, "email": customer.email, "scope": "b2c_password_reset", "iat": now, "exp": now + 900},
+        settings.b2c_jwt_secret,
+        algorithm="HS256",
+    )
+    send_ses_email(
+        customer.email,
+        "Reset your Vehicle Loan Advisor password",
+        f"Use this reset token within 15 minutes to set a new password:\n\n{reset_token}",
+        settings.aws_ses_from_email,
+        settings.s3_region,
+    )
+    if settings.is_demo:
+        out["dev_reset_token"] = reset_token
+    return out
+
+
+def confirm_password_reset(session: Session, settings: Settings, *, token: str, new_password: str) -> dict[str, Any]:
+    try:
+        claims = jwt.decode(token, settings.b2c_jwt_secret, algorithms=["HS256"])
+        if claims.get("scope") != "b2c_password_reset":
+            raise AppError(400, "INVALID_RESET_TOKEN", "Invalid password reset token")
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(400, "INVALID_RESET_TOKEN", "Password reset token is invalid or expired") from exc
+
+    customer = session.get(B2CCustomer, claims["sub"])
+    if customer is None:
+        raise AppError(404, "CUSTOMER_NOT_FOUND", "Account not found")
+    customer.password_hash = hash_password(new_password)
+    customer.updated_at = utcnow()
+    return {"reset": True, "email": customer.email}
+
+
+def create_billing_portal(settings: Settings, customer: B2CCustomer, *, return_url: str) -> dict[str, Any]:
+    """Creates a Stripe Customer Portal URL so subscribers can manage cards, invoices, or cancel."""
+    if settings.stripe_secret_key and customer.billing_customer_id:
+        resp = httpx.post(
+            "https://api.stripe.com/v1/billing_portal/sessions",
+            auth=(settings.stripe_secret_key, ""),
+            data={"customer": customer.billing_customer_id, "return_url": return_url},
+            timeout=15.0,
+        )
+        if resp.status_code >= 400:
+            raise AppError(502, "BILLING_PROVIDER_ERROR", "Could not open Stripe billing portal")
+        return {"provider": "stripe", "mode": "live", "portal_url": resp.json().get("url")}
+    if settings.is_production:
+        raise AppError(400, "NO_ACTIVE_BILLING_PROFILE", "No active Stripe billing profile found for this account")
+    return {"provider": "demo_sandbox", "mode": "demo", "portal_url": return_url}
+
+
+def reset_monthly_quotas(session: Session) -> int:
+    """Resets monthly_ai_runs_used to 0 for all B2C customers (intended for monthly scheduled cron)."""
+    customers = list(session.scalars(select(B2CCustomer)))
+    now = utcnow()
+    for c in customers:
+        c.monthly_ai_runs_used = 0
+        c.updated_at = now
+    return len(customers)

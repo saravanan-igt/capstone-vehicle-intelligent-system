@@ -46,13 +46,63 @@ def split_policy_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120
 
 
 class PolicyVectorRetriever:
-    """LangChain-style retriever backed by our Vector DB (Qdrant, pgvector, or local store)."""
+    """LangChain-style retriever backed by live Vector DB (Qdrant or PostgreSQL pgvector)
+    with automatic fallback to the local KnowledgeBase index."""
 
-    def __init__(self, knowledge: KnowledgeBase | None, k: int = 4) -> None:
+    def __init__(
+        self,
+        knowledge: KnowledgeBase | None,
+        k: int = 4,
+        *,
+        vector_db: Any | None = None,
+        session: Any | None = None,
+    ) -> None:
         self.knowledge = knowledge
         self.k = k
+        self.vector_db = vector_db
+        self.session = session
+
+    def _query_vector(self, query: str) -> list[float] | None:
+        if self.knowledge is not None:
+            for _, embedder in filter(None, (self.knowledge.primary, self.knowledge.fallback)):
+                try:
+                    return [float(x) for x in embedder.embed([query], "query")[0]]
+                except Exception:
+                    continue
+        from app.rag.embeddings import LocalEmbedder
+
+        return [float(x) for x in LocalEmbedder(dim=384).embed([query], "query")[0]]
 
     def invoke(self, query: str, *, kind: str = "policy", tenant_id: str | None = None) -> list[LCDocument]:
+        # 1. Live Vector DB (Qdrant or PostgreSQL pgvector) when configured
+        if self.vector_db is not None and tenant_id:
+            try:
+                qvec = self._query_vector(query)
+                if qvec:
+                    if getattr(self.vector_db, "backend", "") == "qdrant":
+                        hits = self.vector_db.search(qvec, tenant_id=tenant_id, kind=kind, limit=self.k)
+                    elif getattr(self.vector_db, "backend", "") == "pgvector" and self.session is not None:
+                        hits = self.vector_db.search(self.session, qvec, tenant_id=tenant_id, kind=kind, limit=self.k)
+                    else:
+                        hits = []
+                    if hits:
+                        return [
+                            LCDocument(
+                                page_content=h.text,
+                                metadata={
+                                    **h.metadata,
+                                    "chunk_id": h.id,
+                                    "score": round(float(h.score), 4),
+                                    "tenant_id": tenant_id,
+                                    "vector_backend": getattr(self.vector_db, "backend", "vector_db"),
+                                },
+                            )
+                            for h in hits
+                        ]
+            except Exception as exc:
+                log.warning("Live Vector DB search failed (%s); falling back to local index", type(exc).__name__)
+
+        # 2. Local KnowledgeBase fallback
         if self.knowledge is None:
             return []
         hits, _threshold, _index_name = self.knowledge.search(query, k=self.k, where={"kind": kind})
@@ -69,6 +119,7 @@ class PolicyVectorRetriever:
                         "section": chunk.section,
                         "score": round(float(hit.score), 4),
                         "tenant_id": tenant_id,
+                        "vector_backend": "local",
                     },
                 )
             )

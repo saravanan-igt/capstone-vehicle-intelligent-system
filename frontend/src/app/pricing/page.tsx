@@ -32,18 +32,14 @@ export default function PricingPage() {
       .then((data) => Array.isArray(data) && setPlans(data))
       .catch(() => {});
 
-    const tok = localStorage.getItem("vla_b2c_token");
-    if (tok) {
-      fetch("/api/b2c/me", { headers: { Authorization: `Bearer ${tok}` } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((c) => c && setCustomer(c))
-        .catch(() => {});
-    }
+    fetch("/api/b2c/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c) => c && setCustomer(c))
+      .catch(() => {});
   }, []);
 
   async function upgrade(tier: string) {
-    const tok = localStorage.getItem("vla_b2c_token");
-    if (!tok) {
+    if (!customer) {
       window.location.href = "/register";
       return;
     }
@@ -54,7 +50,7 @@ export default function PricingPage() {
       const origin = window.location.origin;
       const res = await fetch("/api/b2c/checkout", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${tok}` },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({
           tier,
           success_url: `${origin}/pricing?upgraded=${tier}`,
@@ -73,13 +69,35 @@ export default function PricingPage() {
       }
       if (data.customer) {
         setCustomer(data.customer);
-        localStorage.setItem("vla_b2c_customer", JSON.stringify(data.customer));
       }
       setNotice(`Subscription activated on ${tier} (${data.provider}).`);
     } catch {
       setError("Checkout request failed");
     } finally {
       setBusyTier(null);
+    }
+  }
+
+  async function openBillingPortal() {
+    setError(null);
+    try {
+      const res = await fetch("/api/b2c/billing-portal", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ return_url: `${window.location.origin}/pricing` }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data?.error?.message ?? "Billing portal unavailable");
+        return;
+      }
+      if (data.portal_url && data.mode === "live") {
+        window.location.href = data.portal_url;
+      } else {
+        setNotice("Billing portal is in sandbox mode (connect live Stripe keys in production).");
+      }
+    } catch {
+      setError("Could not open billing portal");
     }
   }
 
@@ -96,7 +114,11 @@ export default function PricingPage() {
           <Link href="/ai-advisor" className="btn primary">
             Open AI Advisor
           </Link>
-          {!customer && (
+          {customer ? (
+            <button type="button" className="btn ghost" onClick={openBillingPortal}>
+              Manage Billing
+            </button>
+          ) : (
             <Link href="/register" className="btn ghost">
               Register / Sign In
             </Link>
@@ -150,6 +172,11 @@ export default function PricingPage() {
           );
         })}
       </div>
+
+      <footer style={{ marginTop: 28, display: "flex", gap: 16 }} className="small muted">
+        <Link href="/legal/terms">Terms of Service</Link>
+        <Link href="/legal/privacy">Privacy Policy</Link>
+      </footer>
     </main>
   );
 }

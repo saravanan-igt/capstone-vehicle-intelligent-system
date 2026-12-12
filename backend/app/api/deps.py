@@ -118,7 +118,7 @@ def get_principal(
         return customer
     mode = request.app.state.settings.auth_mode
     confined: str | None = None
-    if mode == "dev":
+    if mode == "dev" and not request.app.state.settings.is_production:
         user = _dev_user(request, session)
     elif mode == "oidc" and getattr(request.app.state, "oidc_registry", None) is not None:
         user, confined = _oidc_user(request, session)
@@ -136,12 +136,12 @@ def get_brief_principal(
     _b: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     _c: str | None = Depends(_customer_header),
 ) -> Principal:
-    """For the capstone brief endpoints: in local development only, defaults to demo applicant `u-alice` when no
-    credentials of any kind are sent (keeps the OpenAPI playground usable)."""
+    """For the capstone brief endpoints: in demo/development mode only, defaults to demo applicant `u-alice`
+    when no credentials are sent. Strictly disabled in production."""
     settings = request.app.state.settings
     anonymous = not any(request.headers.get(h) for h in ("X-Dev-User", "X-Dev-Secret", SESSION_HEADER,
                                                           "Authorization"))
-    if settings.auth_mode == "dev" and settings.is_development and anonymous:
+    if not settings.is_production and settings.auth_mode == "dev" and settings.is_demo and anonymous:
         user = session.get(User, "u-alice")
         if user is None:
             raise AppError(401, "UNAUTHENTICATED", "Default demo user not found")

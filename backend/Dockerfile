@@ -2,8 +2,12 @@ FROM python:3.12-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 
-COPY backend/requirements.lock ./
-RUN pip install -r requirements.lock
+ARG INSTALL_AI_STACK=false
+COPY backend/requirements.lock backend/requirements-ai.in ./
+RUN pip install -r requirements.lock && \
+    if [ "$INSTALL_AI_STACK" = "true" ]; then \
+      pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements-ai.in; \
+    fi
 
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations

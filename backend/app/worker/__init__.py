@@ -84,6 +84,7 @@ def handle(sessions: sessionmaker[Session], store: DocumentStore, ai: DocumentAI
            settings: Settings | None = None) -> str:
     """Runs one delivery in its own transaction, scoped to the job's tenant (RLS applies on PostgreSQL)."""
     from app.infrastructure.snowflake_wh import SnowflakeWarehouse, TOPIC_SNOWFLAKE_SYNC
+    from app.ops.ingest_vectors import TOPIC_VECTOR_REINDEX, ingest_directory
 
     if payload.get("v") != 1:
         raise UnrecoverableError(f"unsupported job {topic} v{payload.get('v')}")
@@ -91,6 +92,9 @@ def handle(sessions: sessionmaker[Session], store: DocumentStore, ai: DocumentAI
         wh = SnowflakeWarehouse(settings or Settings())
         res = wh.write_record(str(payload["table"]), dict(payload["record"]))
         return "synced" if res.get("synced") else str(res.get("mode", "noop"))
+    if topic == TOPIC_VECTOR_REINDEX:
+        count = ingest_directory(settings or Settings(), tenant_id=str(payload["tenant_id"]))
+        return f"indexed:{count}"
     if topic not in (docs.TOPIC_TRANSCRIBE, docs.TOPIC_EXTRACT):
         raise UnrecoverableError(f"unsupported job {topic} v{payload.get('v')}")
     with session_scope(sessions) as s:

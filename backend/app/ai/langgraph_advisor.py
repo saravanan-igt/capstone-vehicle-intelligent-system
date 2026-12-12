@@ -100,12 +100,14 @@ def run_advisor_graph(
     sklearn_model: Any | None = None,
     pytorch_model: PyTorchEligibilityModel | None = None,
     knowledge: KnowledgeBase | None = None,
+    vector_db: Any | None = None,
+    session: Any | None = None,
     gemini_api_key: str | None = None,
     gemini_model: str = "gemini-2.5-flash",
 ) -> dict[str, Any]:
     """Executes the stateful LangGraph advisor workflow and returns decision, citations, rescue paths, and trace."""
     pt_model = pytorch_model or PyTorchEligibilityModel.load_or_default()
-    retriever = PolicyVectorRetriever(knowledge, k=4)
+    retriever = PolicyVectorRetriever(knowledge, k=4, vector_db=vector_db, session=session)
 
     def intake_node(state: AdvisorGraphState) -> AdvisorGraphState:
         t0 = time.perf_counter()

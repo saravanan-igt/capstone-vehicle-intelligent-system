@@ -29,14 +29,15 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build and push API image
+      - name: Build and push API image (with full LangGraph/PyTorch/HF/Snowflake AI stack)
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           REPO: ${{ vars.ECR_API_REPO }}
           TAG: ${{ github.sha }}
         run: |
-          docker build -f backend/Dockerfile -t $REGISTRY/$REPO:$TAG .
+          docker build --build-arg INSTALL_AI_STACK=true -f backend/Dockerfile -t $REGISTRY/$REPO:$TAG -t $REGISTRY/$REPO:latest .
           docker push $REGISTRY/$REPO:$TAG
+          docker push $REGISTRY/$REPO:latest
 
       - name: Build and push Next.js Web image
         env:
@@ -44,8 +45,22 @@ jobs:
           REPO: ${{ vars.ECR_WEB_REPO }}
           TAG: ${{ github.sha }}
         run: |
-          docker build -f frontend/Dockerfile -t $REGISTRY/$REPO:$TAG frontend
+          docker build -f frontend/Dockerfile -t $REGISTRY/$REPO:$TAG -t $REGISTRY/$REPO:latest frontend
           docker push $REGISTRY/$REPO:$TAG
+          docker push $REGISTRY/$REPO:latest
+
+      - name: Run database migrations (Alembic) via one-shot ECS task
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER_NAME }}
+          SUBNETS: ${{ vars.ECS_PRIVATE_SUBNETS }}
+          SG: ${{ vars.ECS_SECURITY_GROUP }}
+        run: |
+          aws ecs run-task \
+            --cluster "$CLUSTER" \
+            --launch-type FARGATE \
+            --task-definition vehicle-loan-advisor-production-api \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
+            --overrides '{"containerOverrides":[{"name":"api","command":["python","-m","app.ops.migrate"]}]}'
 
       - name: Roll out ECS services (API, BullMQ Worker, Web)
         env:

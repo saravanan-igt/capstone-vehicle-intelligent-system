@@ -29,3 +29,11 @@ output "secrets_manager_arn" {
 output "ecs_cluster_name" {
   value = aws_ecs_cluster.main.name
 }
+
+output "alb_dns_name" {
+  value = aws_lb.main.dns_name
+}
+
+output "waf_web_acl_arn" {
+  value = aws_wafv2_web_acl.main.arn
+}

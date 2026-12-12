@@ -68,6 +68,22 @@ class B2CCheckoutRequest(BaseModel):
     cancel_url: str = Field(default="http://localhost:3000/pricing?canceled=1", max_length=512)
 
 
+class B2CPasswordResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=5, max_length=320)
+
+
+class B2CPasswordResetConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=2048)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class B2CBillingPortalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    return_url: str = Field(default="http://localhost:3000/pricing", max_length=512)
+
+
 class AdvisorGraphRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     age: int = Field(default=32, ge=18, le=85)
@@ -194,6 +210,27 @@ def b2c_checkout(body: B2CCheckoutRequest, request: Request, customer: B2CCustom
     return res
 
 
+@router.post("/b2c/password-reset/request", tags=["b2c"])
+def b2c_password_reset_request(body: B2CPasswordResetRequest, request: Request,
+                               session: SessionDep) -> dict[str, Any]:
+    return b2c.request_password_reset(session, request.app.state.settings, email=body.email)
+
+
+@router.post("/b2c/password-reset/confirm", tags=["b2c"])
+def b2c_password_reset_confirm(body: B2CPasswordResetConfirm, request: Request,
+                               session: SessionDep) -> dict[str, Any]:
+    res = b2c.confirm_password_reset(session, request.app.state.settings, token=body.token,
+                                     new_password=body.new_password)
+    session.commit()
+    return res
+
+
+@router.post("/b2c/billing-portal", tags=["b2c"])
+def b2c_billing_portal(body: B2CBillingPortalRequest, request: Request,
+                       customer: B2CCustomerDep) -> dict[str, Any]:
+    return b2c.create_billing_portal(request.app.state.settings, customer, return_url=body.return_url)
+
+
 @router.post("/b2c/webhooks/stripe", tags=["b2c"])
 async def b2c_stripe_webhook(request: Request, session: SessionDep) -> dict[str, Any]:
     settings = request.app.state.settings
@@ -265,6 +302,8 @@ def b2c_run_advisor(body: AdvisorGraphRequest, request: Request, customer: B2CCu
         sklearn_model=getattr(request.app.state, "eligibility_model", None),
         pytorch_model=getattr(request.app.state, "pytorch_model", None),
         knowledge=getattr(request.app.state, "knowledge", None),
+        vector_db=getattr(request.app.state, "vector_db", None),
+        session=session,
         gemini_api_key=s.gemini_api_key if s.ai_enabled else None,
         gemini_model=s.gemini_model,
     )

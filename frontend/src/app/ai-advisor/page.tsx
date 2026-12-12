@@ -50,7 +50,6 @@ interface AdvisorResult {
 }
 
 export default function B2CAIAdvisorPage() {
-  const [token, setToken] = useState<string | null>(null);
   const [account, setAccount] = useState<{
     full_name: string;
     subscription_tier: string;
@@ -78,23 +77,25 @@ export default function B2CAIAdvisorPage() {
   });
 
   useEffect(() => {
-    const tok = localStorage.getItem("vla_b2c_token");
-    setToken(tok);
-    if (tok) {
-      fetch("/api/b2c/me", { headers: { Authorization: `Bearer ${tok}` } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((c) => c && setAccount(c))
-        .catch(() => {});
-    }
+    fetch("/api/b2c/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c) => c && setAccount(c))
+      .catch(() => {});
     fetch("/api/runtime?stack=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((s) => s && setStack(s))
       .catch(() => {});
   }, []);
 
+  async function signOut() {
+    await fetch("/api/b2c/logout", { method: "POST" });
+    setAccount(null);
+    setResult(null);
+  }
+
   async function runAdvisor(e: React.FormEvent) {
     e.preventDefault();
-    if (!token) {
+    if (!account) {
       window.location.href = "/register";
       return;
     }
@@ -103,7 +104,7 @@ export default function B2CAIAdvisorPage() {
     try {
       const res = await fetch("/api/b2c/advisor", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(form),
       });
       const data = await res.json();
@@ -134,7 +135,11 @@ export default function B2CAIAdvisorPage() {
           <Link href="/pricing" className="btn ghost">
             Plans & Billing
           </Link>
-          {!account && (
+          {account ? (
+            <button type="button" className="btn ghost" onClick={signOut}>
+              Sign Out
+            </button>
+          ) : (
             <Link href="/register" className="btn primary">
               Register / Sign In
             </Link>

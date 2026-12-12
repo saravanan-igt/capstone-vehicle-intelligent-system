@@ -35,3 +35,15 @@ variable "redis_node_type" {
   type    = string
   default = "cache.t4g.small"
 }
+
+variable "vpc_id" {
+  type = string
+}
+
+variable "public_subnet_ids" {
+  type = list(string)
+}
+
+variable "acm_certificate_arn" {
+  type = string
+}

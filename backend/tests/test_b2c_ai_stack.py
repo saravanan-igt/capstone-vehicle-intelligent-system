@@ -180,6 +180,31 @@ def test_b2c_register_login_advisor_quota_and_stripe_webhook(
                 json={"monthly_income": "8000", "vehicle_price": "30000", "down_payment": "6000"},
             )
             assert after.status_code == 200
+
+            # 6. Password reset flow + billing portal + monthly quota reset
+            req_reset = c.post("/v1/b2c/password-reset/request", json={"email": "buyer@example.com"})
+            assert req_reset.status_code == 200 and req_reset.json().get("dev_reset_token")
+            conf_reset = c.post(
+                "/v1/b2c/password-reset/confirm",
+                json={"token": req_reset.json()["dev_reset_token"], "new_password": "NewStrongPassword456!"},
+            )
+            assert conf_reset.status_code == 200
+            new_login = c.post(
+                "/v1/b2c/login",
+                json={"email": "buyer@example.com", "password": "NewStrongPassword456!"},
+            )
+            assert new_login.status_code == 200
+
+            portal = c.post("/v1/b2c/billing-portal", headers=headers, json={"return_url": "http://localhost:3000/pricing"})
+            assert portal.status_code == 200 and portal.json()["portal_url"]
+
+            from app.application.b2c import reset_monthly_quotas
+
+            with app.state.session_factory() as s:
+                assert reset_monthly_quotas(s) >= 1
+                s.commit()
+            me_after = c.get("/v1/b2c/me", headers=headers)
+            assert me_after.status_code == 200 and me_after.json()["monthly_ai_runs_used"] == 0
     finally:
         app.state.engine.dispose()
 
@@ -210,6 +235,12 @@ def test_pytorch_model_cache_pgvector_and_snowflake_worker(client: TestClient) -
         s.commit()
         hits = vdb.search(s, [0.95, 0.05, 0.0], tenant_id="t-demo", kind="policy", limit=1)
         assert len(hits) == 1 and hits[0].id == "v1"
+
+        from app.ai.langchain_rag import PolicyVectorRetriever
+
+        retriever = PolicyVectorRetriever(knowledge=None, k=2, vector_db=vdb, session=s)
+        retrieved = retriever.invoke("credit score 660", kind="policy", tenant_id="t-demo")
+        assert len(retrieved) >= 1 and retrieved[0].metadata["vector_backend"] == "pgvector"
 
     outcome = worker_handle(
         client.app.state.session_factory,
