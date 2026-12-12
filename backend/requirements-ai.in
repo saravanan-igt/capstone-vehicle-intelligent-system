@@ -1,0 +1,10 @@
+# Full Real-Time AI + Vector DB + Snowflake stack for production / AWS containers.
+# Install alongside requirements.in: pip install -r backend/requirements.in -r backend/requirements-ai.in
+langchain-core>=0.3.0
+langchain-text-splitters>=0.3.0
+langchain-google-genai>=2.0.0
+langgraph>=0.2.0
+torch>=2.5.0
+sentence-transformers>=3.3.0
+qdrant-client>=1.12.0
+snowflake-connector-python>=3.12.0

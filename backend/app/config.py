@@ -31,11 +31,13 @@ def _secret(name: str, default: str | None = None) -> str | None:
 
 
 DEV_SECRET_DEFAULT = "local-dev-only"
+B2C_JWT_SECRET_DEFAULT = "dev-b2c-jwt-secret-local-only-32b!"
 
 
 @dataclass(frozen=True)
 class Settings:
-    # development | staging | production. Non-development environments refuse unsafe settings at startup.
+    # demo | development | staging | production.
+    # demo/development load demo login, seed data, and local stubs; production strips all demo features.
     app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development").strip().lower())
     database_url: str = field(default_factory=lambda: _secret("DATABASE_URL", "sqlite:///./data/vla.db") or "")
     # Privileged owner connection for migrations, seed and the outbox relay; the runtime role is subject to RLS.
@@ -74,11 +76,46 @@ class Settings:
     s3_region: str | None = field(default_factory=lambda: _opt("AWS_REGION"))
     s3_endpoint_url: str | None = field(default_factory=lambda: _opt("S3_ENDPOINT_URL"))
     s3_kms_key_id: str | None = field(default_factory=lambda: _opt("S3_KMS_KEY_ID"))
+    aws_secrets_manager_secret_id: str | None = field(default_factory=lambda: _opt("AWS_SECRETS_MANAGER_SECRET_ID"))
+    aws_ses_from_email: str | None = field(default_factory=lambda: _opt("AWS_SES_FROM_EMAIL"))
+    # Real-time AI stack configuration (LangChain, LangGraph, PyTorch, Hugging Face, Vector DB)
+    vector_store_backend: str = field(
+        default_factory=lambda: os.getenv("VECTOR_STORE_BACKEND", "local").strip().lower())
+    qdrant_url: str | None = field(default_factory=lambda: _opt("QDRANT_URL"))
+    qdrant_api_key: str | None = field(default_factory=lambda: _secret("QDRANT_API_KEY"))
+    qdrant_collection: str = field(default_factory=lambda: os.getenv("QDRANT_COLLECTION", "vla_knowledge"))
+    embedding_provider: str = field(
+        default_factory=lambda: os.getenv("EMBEDDING_PROVIDER", "auto").strip().lower())
+    hf_embedding_model: str = field(
+        default_factory=lambda: os.getenv("HF_EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"))
+    hf_api_token: str | None = field(default_factory=lambda: _secret("HF_API_TOKEN"))
+    ai_orchestrator: str = field(default_factory=lambda: os.getenv("AI_ORCHESTRATOR", "langgraph").strip().lower())
+    ml_model_backend: str = field(default_factory=lambda: os.getenv("ML_MODEL_BACKEND", "ensemble").strip().lower())
+    # Snowflake Data Warehouse sync
+    snowflake_enabled: bool = field(default_factory=lambda: _bool("SNOWFLAKE_ENABLED", False))
+    snowflake_account: str | None = field(default_factory=lambda: _opt("SNOWFLAKE_ACCOUNT"))
+    snowflake_user: str | None = field(default_factory=lambda: _opt("SNOWFLAKE_USER"))
+    snowflake_password: str | None = field(default_factory=lambda: _secret("SNOWFLAKE_PASSWORD"))
+    snowflake_warehouse: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_WAREHOUSE", "VLA_ANALYTICS_WH"))
+    snowflake_database: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_DATABASE", "VLA_PROD"))
+    snowflake_schema: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_SCHEMA", "PUBLIC"))
+    snowflake_role: str | None = field(default_factory=lambda: _opt("SNOWFLAKE_ROLE"))
+    # B2C customer auth & subscriptions
+    b2c_jwt_secret: str = field(
+        default_factory=lambda: _secret("B2C_JWT_SECRET", B2C_JWT_SECRET_DEFAULT) or B2C_JWT_SECRET_DEFAULT)
+    b2c_default_tenant_id: str = field(default_factory=lambda: os.getenv("B2C_DEFAULT_TENANT_ID", "t-northwind"))
+    b2c_billing_provider: str = field(
+        default_factory=lambda: os.getenv("B2C_BILLING_PROVIDER", "stripe").strip().lower())
+    stripe_secret_key: str | None = field(default_factory=lambda: _secret("STRIPE_SECRET_KEY"))
+    stripe_webhook_secret: str | None = field(default_factory=lambda: _secret("STRIPE_WEBHOOK_SECRET"))
+    stripe_price_plus: str | None = field(default_factory=lambda: _opt("STRIPE_PRICE_PLUS"))
+    stripe_price_pro: str | None = field(default_factory=lambda: _opt("STRIPE_PRICE_PRO"))
     # When a lender has no approved model of its own, fall back to the platform baseline model.
     allow_baseline_model: bool = field(default_factory=lambda: _bool("ALLOW_BASELINE_MODEL", True))
     # Officers can only sanction loans whose credit report and KYC were verified through the lender's providers.
     require_verification_for_sanction: bool = field(default_factory=lambda: _bool(
-        "REQUIRE_VERIFICATION_FOR_SANCTION", os.getenv("APP_ENV", "development").strip().lower() != "development"))
+        "REQUIRE_VERIFICATION_FOR_SANCTION",
+        os.getenv("APP_ENV", "development").strip().lower() not in {"demo", "development"}))
     sse_poll_seconds: float = field(default_factory=lambda: float(os.getenv("SSE_POLL_SECONDS", "2")))
     oidc_issuer: str | None = field(default_factory=lambda: _opt("OIDC_ISSUER"))
     oidc_audience: str | None = field(default_factory=lambda: _opt("OIDC_AUDIENCE"))
@@ -113,21 +150,31 @@ class Settings:
     )
 
     @property
+    def is_demo(self) -> bool:
+        return self.app_env in {"demo", "development"}
+
+    @property
     def is_development(self) -> bool:
-        return self.app_env == "development"
+        return self.is_demo
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
 
 
 def production_problems(s: Settings) -> list[str]:
     """Settings that are acceptable for a local demo but must never reach staging or production."""
-    if s.is_development:
+    if s.is_demo:
         return []
     problems = []
     if s.app_env not in {"staging", "production"}:
-        problems.append(f"APP_ENV must be development, staging or production (got {s.app_env!r})")
+        problems.append(f"APP_ENV must be demo, development, staging or production (got {s.app_env!r})")
     if s.auth_mode != "oidc":
         problems.append("AUTH_MODE must be 'oidc' (dev header authentication is for local demos only)")
     if s.dev_shared_secret == DEV_SECRET_DEFAULT or len(s.dev_shared_secret) < 32:
         problems.append("DEV_BFF_SHARED_SECRET must be a random value of at least 32 characters")
+    if s.b2c_jwt_secret == B2C_JWT_SECRET_DEFAULT or len(s.b2c_jwt_secret) < 32:
+        problems.append("B2C_JWT_SECRET must be a random value of at least 32 characters")
     if not s.data_encryption_keys:
         problems.append("DATA_ENCRYPTION_KEYS is required to encrypt personal data at rest")
     if s.database_url.startswith("sqlite"):
@@ -139,6 +186,10 @@ def production_problems(s: Settings) -> list[str]:
             problems.append("SEED_ON_STARTUP must be false in production (it loads synthetic demo lenders and users)")
         if s.storage_backend != "s3":
             problems.append("STORAGE_BACKEND must be 's3' in production (local disk is not replicated)")
+        if s.vector_store_backend == "local":
+            problems.append("VECTOR_STORE_BACKEND must be 'qdrant' or 'pgvector' in production")
+        if not s.redis_cache_url or not s.redis_queue_url:
+            problems.append("REDIS_CACHE_URL and REDIS_QUEUE_URL are required in production")
         if not s.api_public_url.startswith("https://"):
             problems.append("API_PUBLIC_URL must use https in production")
     return problems

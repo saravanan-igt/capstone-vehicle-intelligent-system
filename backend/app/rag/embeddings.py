@@ -121,3 +121,68 @@ class GeminiEmbedder:
 
     def state(self) -> dict[str, Any]:
         return {"dim": self.dim}
+
+
+class HuggingFaceEmbedder:
+    """Semantic embeddings via Hugging Face sentence-transformers (local) or HF Inference API (remote)."""
+
+    name = "huggingface"
+
+    def __init__(
+        self,
+        model: str = "sentence-transformers/all-MiniLM-L6-v2",
+        api_token: str | None = None,
+        dim: int = 384,
+        timeout_s: float = 15.0,
+    ) -> None:
+        self.model = model
+        self.api_token = api_token
+        self.dim = dim
+        self.timeout_s = timeout_s
+        self._st_model: Any = None
+        try:
+            from sentence_transformers import SentenceTransformer
+
+            self._st_model = SentenceTransformer(model)
+            detected = self._st_model.get_sentence_embedding_dimension()
+            if detected:
+                self.dim = int(detected)
+        except Exception:
+            self._st_model = None
+
+    @property
+    def mode(self) -> str:
+        if self._st_model is not None:
+            return "sentence-transformers-local"
+        if self.api_token:
+            return "huggingface-inference-api"
+        return "unavailable"
+
+    def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
+        if self._st_model is not None:
+            vecs = self._st_model.encode(texts, normalize_embeddings=True)
+            return np.asarray(vecs, dtype=np.float32)
+        if self.api_token:
+            import httpx
+
+            url = f"https://api-inference.huggingface.co/pipeline/feature-extraction/{self.model}"
+            try:
+                resp = httpx.post(
+                    url,
+                    headers={"Authorization": f"Bearer {self.api_token}"},
+                    json={"inputs": texts, "options": {"wait_for_model": True}},
+                    timeout=self.timeout_s,
+                )
+                resp.raise_for_status()
+                raw = resp.json()
+                arr = np.asarray(raw, dtype=np.float32)
+                if arr.ndim == 3:
+                    arr = arr.mean(axis=1)
+                return normalise(arr)
+            except Exception as exc:
+                log.warning("huggingface inference API failed: %s", type(exc).__name__)
+                raise EmbeddingUnavailable(type(exc).__name__) from exc
+        raise EmbeddingUnavailable("Neither sentence-transformers nor HF_API_TOKEN is available")
+
+    def state(self) -> dict[str, Any]:
+        return {"dim": self.dim, "model": self.model, "mode": self.mode}

@@ -80,9 +80,18 @@ async def relay_once(admin_sessions: sessionmaker[Session], add_job: AddJob, wai
 
 
 def handle(sessions: sessionmaker[Session], store: DocumentStore, ai: DocumentAI, quota: Quota, job_id: str,
-           topic: str, payload: dict[str, Any], final_attempt: bool) -> str:
+           topic: str, payload: dict[str, Any], final_attempt: bool,
+           settings: Settings | None = None) -> str:
     """Runs one delivery in its own transaction, scoped to the job's tenant (RLS applies on PostgreSQL)."""
-    if payload.get("v") != 1 or topic not in (docs.TOPIC_TRANSCRIBE, docs.TOPIC_EXTRACT):
+    from app.infrastructure.snowflake_wh import SnowflakeWarehouse, TOPIC_SNOWFLAKE_SYNC
+
+    if payload.get("v") != 1:
+        raise UnrecoverableError(f"unsupported job {topic} v{payload.get('v')}")
+    if topic == TOPIC_SNOWFLAKE_SYNC:
+        wh = SnowflakeWarehouse(settings or Settings())
+        res = wh.write_record(str(payload["table"]), dict(payload["record"]))
+        return "synced" if res.get("synced") else str(res.get("mode", "noop"))
+    if topic not in (docs.TOPIC_TRANSCRIBE, docs.TOPIC_EXTRACT):
         raise UnrecoverableError(f"unsupported job {topic} v{payload.get('v')}")
     with session_scope(sessions) as s:
         bind_tenant(s, payload["tenant_id"])

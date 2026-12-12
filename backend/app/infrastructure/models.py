@@ -563,3 +563,53 @@ class WidgetLead(Base):
     crm_sync_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class B2CCustomer(Base):
+    """Direct B2C registered consumer account with subscription tier and AI usage metering."""
+    __tablename__ = "b2c_customers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="t-demo")
+    email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    country_code: Mapped[str] = mapped_column(String(8), nullable=False, default="US")
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
+    subscription_tier: Mapped[str] = mapped_column(String(16), nullable=False, default="FREE")
+    subscription_status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE")
+    billing_provider: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    billing_customer_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    billing_subscription_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    monthly_ai_runs_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    monthly_ai_runs_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class B2CSubscriptionEvent(Base):
+    """Idempotent billing webhook ledger for B2C subscriptions (Stripe / Paddle / Lemon Squeezy)."""
+    __tablename__ = "b2c_subscription_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("b2c_customers.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(24), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    tier: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class VectorEmbedding(Base):
+    """Tenant-scoped vector embeddings table for PostgreSQL pgvector / relational vector search."""
+    __tablename__ = "vector_embeddings"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_json: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

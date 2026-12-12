@@ -13,6 +13,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 
 from app.api.admin import router as admin_router
+from app.api.b2c_api import router as b2c_router
 from app.api.brief import router as brief_router
 from app.api.customer import router as customer_router
 from app.api.events import router as events_router
@@ -23,6 +24,7 @@ from app.api.v1 import router
 from app.application.errors import AppError
 from app.bootstrap import configure_runtime, store_from_settings
 from app.config import Settings, assets_dir
+from app.infrastructure.cache import build_cache
 from app.infrastructure.db import init_schema, make_engine, make_session_factory, session_scope
 from app.infrastructure.document_ai import DocumentAI, build_document_ai
 from app.infrastructure.gemini import Explainer, build_explainer, build_vehicle_answerer
@@ -40,10 +42,12 @@ from app.infrastructure.quota import Quota, RedisQuota, build_quota
 from app.infrastructure.ratelimit import build_rate_limiter
 from app.infrastructure.storage import DocumentStore
 from app.ml.model import EligibilityModel, RiskModel
+from app.ml.pytorch_model import PyTorchEligibilityModel
 from app.ml.registry import ModelRegistry
 from app.application.model_governance import fail_stale_training
 from app.rag.knowledge import KnowledgeBase
 from app.rag.qa import VehicleAnswerer
+from app.rag.vector_db import PgVectorDB, QdrantVectorDB
 from app.seed.seed import seed
 
 log = logging.getLogger("vla")
@@ -89,11 +93,19 @@ def create_app(settings: Settings | None = None, explainer: Explainer | None = N
     app.state.document_store = document_store or store_from_settings(settings)
     app.state.today = today or (lambda: datetime.now(timezone.utc).date())
     app.state.eligibility_model = eligibility_model or EligibilityModel.load(assets_dir() / "models")
+    app.state.pytorch_model = PyTorchEligibilityModel.load_or_default(assets_dir() / "models")
     app.state.models = ModelRegistry(app.state.document_store, lambda: app.state.eligibility_model,
                                      settings.allow_baseline_model)
     fail_stale_training(session_factory)
     ai_key = settings.gemini_api_key if settings.ai_enabled else None
     app.state.knowledge = knowledge or KnowledgeBase.load(assets_dir() / "vectorstore", ai_key)
+    app.state.cache = build_cache(settings.redis_cache_url)
+    if settings.vector_store_backend == "qdrant" and settings.qdrant_url:
+        app.state.vector_db = QdrantVectorDB(settings.qdrant_url, settings.qdrant_collection, settings.qdrant_api_key)
+    elif settings.vector_store_backend == "pgvector":
+        app.state.vector_db = PgVectorDB()
+    else:
+        app.state.vector_db = None
     app.state.answerer = answerer or build_vehicle_answerer(settings.gemini_api_key, settings.gemini_model,
                                                             settings.gemini_timeout_ms, settings.ai_enabled)
     app.state.oidc = oidc or (OidcVerifier(settings.oidc_issuer, settings.oidc_audience, settings.oidc_jwks_url,
@@ -190,6 +202,7 @@ def create_app(settings: Settings | None = None, explainer: Explainer | None = N
 
     app.include_router(router)
     app.include_router(customer_router)
+    app.include_router(b2c_router)
     app.include_router(admin_router)
     app.include_router(lending_router)
     app.include_router(models_router)

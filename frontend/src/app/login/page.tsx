@@ -19,21 +19,26 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const { error } = await searchParams;
-  const sso = (process.env.AUTH_MODE ?? "dev") === "oidc";
+  const appEnv = (process.env.APP_ENV ?? "development").trim().toLowerCase();
+  const isProduction = appEnv === "production";
+  const sso = isProduction || (process.env.AUTH_MODE ?? "dev") === "oidc";
   return (
     <div className="login-wrap">
       <section className="login-side">
         <Logo className="brand brand-flush" />
         <h1>Intelligent Vehicle Loan Advisor</h1>
         <p>
-          Deterministic, policy-grounded eligibility with traceable citations,
-          vehicle affordability, and AI explanations that can never override a
-          decision.
+          Real-time LangGraph + PyTorch AI vehicle loan intelligence with
+          policy-grounded citations, global financing structures, and instant
+          approval-rescue simulation.
         </p>
-        <p className="small" style={{ opacity: 0.75 }}>
-          Capstone demonstration. All lenders, policies, applicants and vehicles
-          are synthetic. Results are indicative, not a binding loan sanction.
-        </p>
+        {!isProduction && (
+          <p className="small" style={{ opacity: 0.75 }}>
+            Demo mode ({appEnv}). Synthetic lenders, policies, applicants and
+            vehicles are loaded for evaluation. Set APP_ENV=production to disable
+            all demo features.
+          </p>
+        )}
       </section>
       <section className="login-main">
         <div style={{ width: "100%", maxWidth: 440 }}>
@@ -46,13 +51,27 @@ export default async function LoginPage({
               {ERRORS[error]}
             </div>
           )}
+          <div className="card" style={{ padding: 16, marginBottom: 16 }}>
+            <h2 style={{ marginTop: 0, marginBottom: 6 }}>Car Buyers (B2C)</h2>
+            <p className="muted small" style={{ marginTop: 0 }}>
+              Register for instant AI pre-qualification, Approval-Rescue, and EV
+              true monthly cost analysis.
+            </p>
+            <div className="btn-row">
+              <a className="btn primary" href="/register">
+                Register / Sign In
+              </a>
+              <a className="btn ghost" href="/pricing">
+                Subscription Plans
+              </a>
+            </div>
+          </div>
           {sso ? (
             <>
-              <h2 style={{ marginBottom: 6 }}>Sign in</h2>
+              <h2 style={{ marginBottom: 6 }}>Lender &amp; Dealer Staff SSO</h2>
               <p className="muted small" style={{ marginTop: 0 }}>
-                You will be redirected to your organisation&apos;s identity
-                provider (OIDC Authorization Code + PKCE). Tokens stay on the
-                server; your browser only holds an HttpOnly session cookie.
+                Sign in with your organisation&apos;s identity provider (OIDC
+                Authorization Code + PKCE).
               </p>
               <div className="btn-row">
                 <a className="btn primary" href="/api/auth/login">
