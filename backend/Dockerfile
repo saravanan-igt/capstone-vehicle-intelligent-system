@@ -5,6 +5,7 @@ WORKDIR /app
 ARG INSTALL_AI_STACK=false
 COPY backend/requirements.lock backend/requirements-ai.in ./
 RUN pip install -r requirements.lock && \
+    pip install python-multipart==0.0.20 && \
     if [ "$INSTALL_AI_STACK" = "true" ]; then \
       pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements-ai.in; \
     fi
