@@ -2,6 +2,7 @@
 # Allowlist: everything else stays out of the image and the build context.
 *
 !backend/requirements.lock
+!backend/requirements-ai.in
 !backend/alembic.ini
 !backend/migrations/
 !backend/app/
