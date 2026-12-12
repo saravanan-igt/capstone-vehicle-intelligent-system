@@ -108,8 +108,12 @@ class Settings:
         default_factory=lambda: os.getenv("B2C_BILLING_PROVIDER", "stripe").strip().lower())
     stripe_secret_key: str | None = field(default_factory=lambda: _secret("STRIPE_SECRET_KEY"))
     stripe_webhook_secret: str | None = field(default_factory=lambda: _secret("STRIPE_WEBHOOK_SECRET"))
+    stripe_price_pass_30d: str | None = field(default_factory=lambda: _opt("STRIPE_PRICE_PASS_30D"))
     stripe_price_plus: str | None = field(default_factory=lambda: _opt("STRIPE_PRICE_PLUS"))
     stripe_price_pro: str | None = field(default_factory=lambda: _opt("STRIPE_PRICE_PRO"))
+    razorpay_key_id: str | None = field(default_factory=lambda: _opt("RAZORPAY_KEY_ID"))
+    razorpay_key_secret: str | None = field(default_factory=lambda: _secret("RAZORPAY_KEY_SECRET"))
+    razorpay_webhook_secret: str | None = field(default_factory=lambda: _secret("RAZORPAY_WEBHOOK_SECRET"))
     # When a lender has no approved model of its own, fall back to the platform baseline model.
     allow_baseline_model: bool = field(default_factory=lambda: _bool("ALLOW_BASELINE_MODEL", True))
     # Officers can only sanction loans whose credit report and KYC were verified through the lender's providers.

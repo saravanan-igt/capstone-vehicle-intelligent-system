@@ -1,0 +1,101 @@
+# Lean v1 Production Stack (~$15-25/mo on a single VPS / EC2 instance).
+# Runs ONLY: Next.js + FastAPI + PostgreSQL (with RLS + pgvector) + Redis.
+# Drops EKS, Snowflake, Qdrant, PyTorch bloat, and the duplicate Streamlit app.
+#
+#   docker compose -f docker-compose.lean.yml up --build -d
+name: vehicle-loan-advisor-lean
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: vla
+      POSTGRES_USER: vla_owner
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?set POSTGRES_OWNER_PASSWORD in .env}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}
+    volumes:
+      - lean-pg-data:/var/lib/postgresql/data
+      - ./deploy/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vla_owner -d vla"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.10.3-alpine
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        INSTALL_AI_STACK: "false"
+    command: ["python", "-m", "app.ops.migrate"]
+    environment:
+      DATABASE_ADMIN_URL: postgresql://vla_owner:${POSTGRES_OWNER_PASSWORD}@db:5432/vla
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        INSTALL_AI_STACK: "false"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      AUTH_MODE: ${AUTH_MODE:-oidc}
+      DATABASE_URL: postgresql://vla_app:${POSTGRES_APP_PASSWORD}@db:5432/vla
+      REDIS_CACHE_URL: redis://redis:6379/0
+      REDIS_QUEUE_URL: redis://redis:6379/1
+      VECTOR_STORE_BACKEND: pgvector
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_BUCKET: ${S3_BUCKET:-}
+      DATA_ENCRYPTION_KEYS: ${DATA_ENCRYPTION_KEYS:?set DATA_ENCRYPTION_KEYS in .env}
+      B2C_JWT_SECRET: ${B2C_JWT_SECRET:?set B2C_JWT_SECRET in .env}
+      DEV_BFF_SHARED_SECRET: ${DEV_BFF_SHARED_SECRET:?set DEV_BFF_SHARED_SECRET in .env}
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-https://api.example.com}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      SNOWFLAKE_ENABLED: "false"
+      MIGRATE_ON_STARTUP: "false"
+      SEED_ON_STARTUP: "false"
+      JSON_LOGS: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      AUTH_MODE: ${AUTH_MODE:-oidc}
+      BACKEND_URL: http://api:8000
+      INSECURE_COOKIES: ${INSECURE_COOKIES:-false}
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  lean-pg-data:

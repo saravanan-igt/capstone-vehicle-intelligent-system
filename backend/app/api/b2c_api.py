@@ -63,7 +63,8 @@ class B2CLoginRequest(BaseModel):
 
 class B2CCheckoutRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    tier: Literal["PLUS", "PRO"]
+    tier: Literal["BUYER_PASS_30D", "PLUS", "PRO"]
+    provider: Literal["stripe", "razorpay"] | None = None
     success_url: str = Field(default="http://localhost:3000/pricing?upgraded=1", max_length=512)
     cancel_url: str = Field(default="http://localhost:3000/pricing?canceled=1", max_length=512)
 
@@ -203,6 +204,7 @@ def b2c_checkout(body: B2CCheckoutRequest, request: Request, customer: B2CCustom
         request.app.state.settings,
         customer,
         tier=body.tier,
+        provider=body.provider,
         success_url=body.success_url,
         cancel_url=body.cancel_url,
     )
@@ -256,6 +258,7 @@ async def b2c_stripe_webhook(request: Request, session: SessionDep) -> dict[str,
     status_map = {
         "checkout.session.completed": "ACTIVE",
         "invoice.paid": "ACTIVE",
+        "invoice.payment_failed": "PAST_DUE",
         "customer.subscription.updated": str(obj.get("status") or "ACTIVE").upper(),
         "customer.subscription.deleted": "CANCELED",
     }
@@ -270,6 +273,48 @@ async def b2c_stripe_webhook(request: Request, session: SessionDep) -> dict[str,
         payload=event,
         billing_customer_id=obj.get("customer"),
         billing_subscription_id=obj.get("subscription"),
+    )
+    session.commit()
+    return {"received": True, "applied": applied, "customer": b2c.customer_view(customer)}
+
+
+@router.post("/b2c/webhooks/razorpay", tags=["b2c"])
+async def b2c_razorpay_webhook(request: Request, session: SessionDep) -> dict[str, Any]:
+    """Verifies Razorpay HMAC webhook and activates 30-Day Car Buyer Pass / Pro in INR."""
+    from app.integrations.payments import verify_razorpay_webhook
+
+    settings = request.app.state.settings
+    raw = await request.body()
+    sig = request.headers.get("X-Razorpay-Signature", "")
+    if settings.razorpay_webhook_secret:
+        if not verify_razorpay_webhook(raw, sig, settings.razorpay_webhook_secret):
+            raise AppError(401, "INVALID_WEBHOOK_SIGNATURE", "Invalid Razorpay webhook signature")
+    elif settings.is_production:
+        raise AppError(503, "WEBHOOK_SECRET_MISSING", "RAZORPAY_WEBHOOK_SECRET is required in production")
+
+    event = json.loads(raw.decode("utf-8"))
+    event_type = str(event.get("event") or "payment.captured")
+    entity = ((event.get("payload") or {}).get("payment") or {}).get("entity") or {}
+    notes = entity.get("notes") or {}
+    customer_id = notes.get("customer_id")
+    tier = str(notes.get("tier") or "BUYER_PASS_30D").upper()
+    customer = session.get(B2CCustomer, customer_id) if customer_id else None
+    if customer is None:
+        raise AppError(404, "CUSTOMER_NOT_FOUND", "B2C customer referenced in Razorpay webhook not found")
+
+    event_id = str(entity.get("id") or f"rzp-{uuid.uuid4().hex[:12]}")
+    status = "PAST_DUE" if "failed" in event_type else "ACTIVE"
+    applied = b2c.apply_subscription_change(
+        session,
+        customer,
+        provider="razorpay",
+        event_id=event_id,
+        event_type=event_type,
+        tier=tier,
+        status=status,
+        payload=event,
+        billing_customer_id=entity.get("email"),
+        billing_subscription_id=entity.get("order_id"),
     )
     session.commit()
     return {"received": True, "applied": applied, "customer": b2c.customer_view(customer)}

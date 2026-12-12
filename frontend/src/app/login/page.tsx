@@ -54,15 +54,19 @@ export default async function LoginPage({
           <div className="card" style={{ padding: 16, marginBottom: 16 }}>
             <h2 style={{ marginTop: 0, marginBottom: 6 }}>Car Buyers (B2C)</h2>
             <p className="muted small" style={{ marginTop: 0 }}>
-              Register for instant AI pre-qualification, Approval-Rescue, and EV
-              true monthly cost analysis.
+              Upload a real dealer quote PDF to expose hidden APR markups &amp;
+              add-ons — 2 free audits with no login required, or unlock the
+              30-Day Car Buyer Pass ($29 one-time).
             </p>
             <div className="btn-row">
-              <a className="btn primary" href="/register">
+              <a className="btn primary" href="/quote-audit">
+                Free Dealer Quote Audit
+              </a>
+              <a className="btn ghost" href="/register">
                 Register / Sign In
               </a>
               <a className="btn ghost" href="/pricing">
-                Subscription Plans
+                30-Day Buyer Pass
               </a>
             </div>
           </div>

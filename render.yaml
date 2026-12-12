@@ -1,0 +1,78 @@
+# Lean v1 PaaS Blueprint for Render (Next.js + FastAPI + PostgreSQL + Redis).
+# Deploy directly from GitHub with minimal monthly burn before first revenue.
+services:
+  - type: web
+    name: vla-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: AUTH_MODE
+        value: oidc
+      - key: VECTOR_STORE_BACKEND
+        value: pgvector
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: SNOWFLAKE_ENABLED
+        value: "false"
+      - key: SEED_ON_STARTUP
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vla-db
+          property: connectionString
+      - key: REDIS_CACHE_URL
+        fromService:
+          type: redis
+          name: vla-redis
+          property: connectionString
+      - key: REDIS_QUEUE_URL
+        fromService:
+          type: redis
+          name: vla-redis
+          property: connectionString
+      - key: B2C_JWT_SECRET
+        generateValue: true
+      - key: DEV_BFF_SHARED_SECRET
+        generateValue: true
+      - key: DATA_ENCRYPTION_KEYS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+
+  - type: web
+    name: vla-web
+    runtime: docker
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    plan: starter
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: AUTH_MODE
+        value: oidc
+      - key: INSECURE_COOKIES
+        value: "false"
+      - key: BACKEND_URL
+        fromService:
+          type: web
+          name: vla-api
+          property: hostport
+
+  - type: redis
+    name: vla-redis
+    plan: starter
+    maxmemoryPolicy: allkeys-lru
+
+databases:
+  - name: vla-db
+    plan: starter
+    postgresMajorVersion: "16"

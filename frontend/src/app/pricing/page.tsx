@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 interface Plan {
   tier: string;
   name: string;
+  billing_cycle?: string;
   price_monthly_usd: number;
+  price_inr?: number;
   monthly_ai_runs_limit: number;
   features: string[];
 }
@@ -145,7 +147,18 @@ export default function PricingPage() {
               <h2 style={{ marginTop: 0 }}>{p.name}</h2>
               <div style={{ fontSize: 32, fontWeight: 700, marginBottom: 12 }}>
                 ${p.price_monthly_usd}
-                <span className="small muted" style={{ fontWeight: 400 }}> / month</span>
+                <span className="small muted" style={{ fontWeight: 400 }}>
+                  {p.billing_cycle === "one_time_30d"
+                    ? " one-time (30-day pass)"
+                    : p.billing_cycle === "free"
+                      ? " forever"
+                      : " / month"}
+                </span>
+                {p.price_inr ? (
+                  <div className="small muted" style={{ fontWeight: 400 }}>
+                    or ₹{p.price_inr} INR via Razorpay
+                  </div>
+                ) : null}
               </div>
               <ul style={{ paddingLeft: 18, flex: 1, marginBottom: 20 }}>
                 {p.features.map((f) => (

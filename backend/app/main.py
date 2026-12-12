@@ -19,6 +19,7 @@ from app.api.customer import router as customer_router
 from app.api.events import router as events_router
 from app.api.lending import router as lending_router
 from app.api.models_api import router as models_router
+from app.api.public_api import router as public_router
 from app.api.saas_api import router as saas_router
 from app.api.v1 import router
 from app.application.errors import AppError
@@ -203,6 +204,7 @@ def create_app(settings: Settings | None = None, explainer: Explainer | None = N
     app.include_router(router)
     app.include_router(customer_router)
     app.include_router(b2c_router)
+    app.include_router(public_router)
     app.include_router(admin_router)
     app.include_router(lending_router)
     app.include_router(models_router)

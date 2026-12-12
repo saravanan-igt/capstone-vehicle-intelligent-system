@@ -254,3 +254,112 @@ def test_pytorch_model_cache_pgvector_and_snowflake_worker(client: TestClient) -
         settings=client.app.state.settings,
     )
     assert outcome == "noop"
+
+
+def test_public_quote_audit_gate_calculators_and_razorpay_webhook(
+    make_settings, explainer, document_ai, risk_model
+) -> None:
+    from app.main import create_app
+
+    rzp_secret = "rzp_whsec_test_123456"
+    app = create_app(
+        make_settings(razorpay_webhook_secret=rzp_secret),
+        explainer=explainer,
+        document_ai=document_ai,
+        eligibility_model=risk_model,
+    )
+    try:
+        with TestClient(app) as c:
+            # 1. Public markets, calculator, and approval-odds work with zero login
+            assert c.get("/v1/public/markets").status_code == 200
+            calc = c.post(
+                "/v1/public/calculator",
+                json={
+                    "market": "GB",
+                    "structure": "uk_pcp",
+                    "vehicle_price": "32000",
+                    "down_payment": "3500",
+                    "tenure_months": 48,
+                    "include_ev_comparison": True,
+                },
+            )
+            assert calc.status_code == 200, calc.text
+            assert calc.json()["ev_comparison"] is not None
+
+            odds = c.post(
+                "/v1/public/approval-odds",
+                json={
+                    "market": "US",
+                    "credit_score": 740,
+                    "monthly_income": "9000",
+                    "existing_monthly_debt": "500",
+                    "vehicle_price": "36000",
+                    "down_payment": "6000",
+                },
+            )
+            assert odds.status_code == 200 and odds.json()["approval_odds"] == "HIGH"
+
+            # 2. Public dealer quote audit allows 2 free checks, then gates 3rd with 402
+            q_body = {
+                "market": "US",
+                "credit_score": 740,
+                "vehicle_price": "38000",
+                "down_payment": "4000",
+                "tenure_months": 60,
+                "quoted_apr_percent": "10.5",
+                "quoted_monthly_payment": "790",
+                "quoted_addons_total": "2000",
+            }
+            r1 = c.post("/v1/public/quote-audit", json=q_body)
+            assert r1.status_code == 200 and r1.json()["remaining_free_audits"] == 1
+            r2 = c.post("/v1/public/quote-audit", json=q_body)
+            assert r2.status_code == 200 and r2.json()["remaining_free_audits"] == 0
+            r3 = c.post("/v1/public/quote-audit", json=q_body)
+            assert r3.status_code == 402
+
+            # 3. Register B2C buyer & activate 30-Day Car Buyer Pass via signed Razorpay webhook
+            reg = c.post(
+                "/v1/b2c/register",
+                json={"email": "india.buyer@example.com", "password": "StrongPassword123!", "full_name": "Arjun",
+                      "country_code": "IN", "currency": "INR"},
+            )
+            assert reg.status_code == 201
+            token = reg.json()["access_token"]
+            cid = reg.json()["customer"]["id"]
+
+            rzp_payload = json.dumps({
+                "event": "payment.captured",
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_test_999",
+                            "order_id": "order_test_999",
+                            "email": "india.buyer@example.com",
+                            "notes": {"customer_id": cid, "tier": "BUYER_PASS_30D"},
+                        }
+                    }
+                },
+            }).encode("utf-8")
+            rzp_sig = hmac.new(rzp_secret.encode(), rzp_payload, hashlib.sha256).hexdigest()
+            wh = c.post(
+                "/v1/b2c/webhooks/razorpay",
+                content=rzp_payload,
+                headers={"X-Razorpay-Signature": rzp_sig, "Content-Type": "application/json"},
+            )
+            assert wh.status_code == 200, wh.text
+            assert wh.json()["customer"]["subscription_tier"] == "BUYER_PASS_30D"
+
+            # Now quote audit + PDF audit are unlocked with full AI negotiation script
+            unlocked = c.post("/v1/public/quote-audit", json=q_body, headers={"Authorization": f"Bearer {token}"})
+            assert unlocked.status_code == 200 and unlocked.json()["unlocked_full_report"] is True
+            assert unlocked.json()["negotiation_script"] is not None
+
+            pdf_res = c.post(
+                "/v1/public/quote-audit/pdf",
+                files={"file": ("dealer-quote.pdf", b"%PDF-1.7\nMonthly $790 APR 10.5%\n", "application/pdf")},
+                data={"market": "US", "credit_score": "740"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert pdf_res.status_code == 200, pdf_res.text
+    finally:
+        app.state.engine.dispose()

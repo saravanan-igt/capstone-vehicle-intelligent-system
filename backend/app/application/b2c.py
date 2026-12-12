@@ -23,19 +23,42 @@ from app.config import Settings
 from app.infrastructure.aws_runtime import send_ses_email
 from app.infrastructure.models import B2CCustomer, B2CSubscriptionEvent, utcnow
 from app.infrastructure.snowflake_wh import enqueue_snowflake_sync, hash_pii_id
+from app.integrations import payments
 
 B2C_PLANS: dict[str, dict[str, Any]] = {
     "FREE": {
         "tier": "FREE",
         "name": "Free Starter",
+        "billing_cycle": "free",
         "price_monthly_usd": 0,
+        "price_inr": 0,
         "monthly_ai_runs_limit": 5,
-        "features": ["5 AI Eligibility Runs / month", "Standard Loan EMI Calculator", "Policy Citations"],
+        "features": [
+            "2 Free Public Dealer Quote Audits + 5 Account Runs",
+            "Global Auto Loan, UK PCP, UAE Murabaha & EV Calculators",
+            "Instant DTI & LTV Approval Odds Check",
+        ],
+    },
+    "BUYER_PASS_30D": {
+        "tier": "BUYER_PASS_30D",
+        "name": "30-Day Car Buyer Pass",
+        "billing_cycle": "one_time_30d",
+        "price_monthly_usd": 29,
+        "price_inr": 999,
+        "monthly_ai_runs_limit": 500,
+        "features": [
+            "One-Time Payment — No Recurring Subscription",
+            "Unlimited Real Dealer Quote PDF Audits & Hidden Fee Detection",
+            "AI Negotiation Brief & Line-by-Line Counter-Offer Script",
+            "Approval-Rescue 3-Path Simulator & Zero-PII Deal Jacket",
+        ],
     },
     "PLUS": {
         "tier": "PLUS",
         "name": "Buyer Plus",
+        "billing_cycle": "monthly",
         "price_monthly_usd": 19,
+        "price_inr": 799,
         "monthly_ai_runs_limit": 100,
         "features": [
             "100 Real-Time LangGraph AI Advisor Runs / month",
@@ -46,14 +69,16 @@ B2C_PLANS: dict[str, dict[str, Any]] = {
     },
     "PRO": {
         "tier": "PRO",
-        "name": "Buyer Pro",
+        "name": "Dealer / Broker Pro",
+        "billing_cycle": "monthly",
         "price_monthly_usd": 49,
+        "price_inr": 2999,
         "monthly_ai_runs_limit": 10000,
         "features": [
-            "Unlimited Real-Time LangGraph + PyTorch AI Advisor Runs",
-            "Zero-PII Deal Jacket Income Verification",
-            "Multi-Lender Rate Matrix Comparison",
-            "Priority Support & Full Export",
+            "Unlimited Real-Time AI Advisor & PDF Quote Audits",
+            "Embeddable Website Widget (/embed) & Multi-Tenant CRM Webhooks",
+            "Multi-Lender Rate Matrix & White-Label Branding",
+            "Priority Support & Full Audit Export",
         ],
     },
 }
@@ -205,44 +230,50 @@ def create_checkout(
     tier: str,
     success_url: str,
     cancel_url: str,
+    provider: str | None = None,
 ) -> dict[str, Any]:
     tier_u = tier.upper()
-    if tier_u not in ("PLUS", "PRO"):
-        raise AppError(400, "INVALID_TIER", "Choose PLUS or PRO for a paid subscription")
+    if tier_u not in ("BUYER_PASS_30D", "PLUS", "PRO"):
+        raise AppError(400, "INVALID_TIER", "Choose BUYER_PASS_30D, PLUS, or PRO")
 
-    # Live Stripe Checkout when STRIPE_SECRET_KEY + price ID are configured
-    price_id = settings.stripe_price_plus if tier_u == "PLUS" else settings.stripe_price_pro
-    if settings.stripe_secret_key and price_id:
-        resp = httpx.post(
-            "https://api.stripe.com/v1/checkout/sessions",
-            auth=(settings.stripe_secret_key, ""),
-            data={
-                "mode": "subscription",
-                "customer_email": customer.email,
-                "client_reference_id": customer.id,
-                "line_items[0][price]": price_id,
-                "line_items[0][quantity]": "1",
-                "success_url": success_url,
-                "cancel_url": cancel_url,
-                "metadata[customer_id]": customer.id,
-                "metadata[tier]": tier_u,
-            },
-            timeout=15.0,
+    chosen = (provider or settings.b2c_billing_provider or "stripe").lower()
+    plan = B2C_PLANS[tier_u]
+    one_time = tier_u == "BUYER_PASS_30D"
+
+    # Live Razorpay (India UPI/Cards)
+    if chosen == "razorpay" and settings.razorpay_key_id and settings.razorpay_key_secret:
+        res = payments.create_razorpay_order(
+            settings,
+            customer_id=customer.id,
+            tier=tier_u,
+            amount_paise=int(plan.get("price_inr", 999)) * 100,
+            currency="INR",
         )
-        if resp.status_code >= 400:
-            raise AppError(502, "BILLING_PROVIDER_ERROR", "Stripe checkout session creation failed")
-        data = resp.json()
-        return {
-            "provider": "stripe",
-            "mode": "live",
-            "tier": tier_u,
-            "checkout_url": data.get("url"),
-            "session_id": data.get("id"),
-        }
+        return res.to_dict()
+
+    # Live Stripe (Global one-time 30-day Buyer Pass or recurring subscription with automatic tax invoices)
+    price_map = {
+        "BUYER_PASS_30D": settings.stripe_price_pass_30d,
+        "PLUS": settings.stripe_price_plus,
+        "PRO": settings.stripe_price_pro,
+    }
+    if settings.stripe_secret_key:
+        res = payments.create_stripe_checkout(
+            settings,
+            customer_id=customer.id,
+            customer_email=customer.email,
+            tier=tier_u,
+            one_time_pass=one_time,
+            amount_cents=int(plan["price_monthly_usd"]) * 100,
+            price_id=price_map.get(tier_u),
+            success_url=success_url,
+            cancel_url=cancel_url,
+        )
+        return res.to_dict()
 
     # In production, never auto-activate without a real payment gateway
     if settings.is_production:
-        raise AppError(503, "BILLING_NOT_CONFIGURED", "Stripe payment gateway is not configured for production")
+        raise AppError(503, "BILLING_NOT_CONFIGURED", "Payment gateway (Stripe/Razorpay) is not configured")
 
     # In demo/development mode, allow instant sandbox activation so evaluators can test paid tiers end-to-end
     apply_subscription_change(
@@ -265,19 +296,7 @@ def create_checkout(
 
 
 def verify_stripe_signature(raw_body: bytes, sig_header: str, secret: str) -> bool:
-    """Verifies Stripe-Signature header (`t=<ts>,v1=<hmac_sha256>`)."""
-    parts: dict[str, str] = {}
-    for item in sig_header.split(","):
-        if "=" in item:
-            k, v = item.split("=", 1)
-            parts[k.strip()] = v.strip()
-    ts = parts.get("t")
-    sig = parts.get("v1")
-    if not ts or not sig:
-        return False
-    signed = f"{ts}.".encode("utf-8") + raw_body
-    expected = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, sig)
+    return payments.verify_stripe_webhook(raw_body, sig_header, secret)
 
 
 def apply_subscription_change(
