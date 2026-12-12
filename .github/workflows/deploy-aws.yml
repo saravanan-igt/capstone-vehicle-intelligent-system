@@ -1,0 +1,56 @@
+name: Deploy Production to AWS ECS
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment (production or staging)
+        required: true
+        default: production
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'production' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push API image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPO: ${{ vars.ECR_API_REPO }}
+          TAG: ${{ github.sha }}
+        run: |
+          docker build -f backend/Dockerfile -t $REGISTRY/$REPO:$TAG .
+          docker push $REGISTRY/$REPO:$TAG
+
+      - name: Build and push Next.js Web image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPO: ${{ vars.ECR_WEB_REPO }}
+          TAG: ${{ github.sha }}
+        run: |
+          docker build -f frontend/Dockerfile -t $REGISTRY/$REPO:$TAG frontend
+          docker push $REGISTRY/$REPO:$TAG
+
+      - name: Roll out ECS services (API, BullMQ Worker, Web)
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER_NAME }}
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service api --force-new-deployment
+          aws ecs update-service --cluster "$CLUSTER" --service worker --force-new-deployment
+          aws ecs update-service --cluster "$CLUSTER" --service web --force-new-deployment

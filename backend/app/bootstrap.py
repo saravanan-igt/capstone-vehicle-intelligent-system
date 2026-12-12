@@ -2,6 +2,7 @@
 
 from app.config import Settings, production_problems
 from app.infrastructure import crypto
+from app.infrastructure.aws_runtime import hydrate_aws_secrets
 from app.infrastructure.storage import EncryptingStore, build_store
 
 
@@ -10,6 +11,8 @@ class UnsafeConfiguration(RuntimeError):
 
 
 def configure_runtime(settings: Settings) -> None:
+    if settings.aws_secrets_manager_secret_id:
+        hydrate_aws_secrets(settings.aws_secrets_manager_secret_id, settings.s3_region)
     problems = production_problems(settings)
     if problems:
         raise UnsafeConfiguration(f"Refusing to start with APP_ENV={settings.app_env}:\n- " + "\n- ".join(problems))

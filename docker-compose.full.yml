@@ -26,6 +26,19 @@ x-backend-env: &backend-env
   AI_ENABLED: ${AI_ENABLED:-true}
   REDIS_CACHE_URL: redis://redis-cache:6379/0
   REDIS_QUEUE_URL: redis://redis-queue:6379/0
+  VECTOR_STORE_BACKEND: ${VECTOR_STORE_BACKEND:-qdrant}
+  QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+  QDRANT_COLLECTION: ${QDRANT_COLLECTION:-vla_knowledge}
+  EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-auto}
+  AI_ORCHESTRATOR: ${AI_ORCHESTRATOR:-langgraph}
+  ML_MODEL_BACKEND: ${ML_MODEL_BACKEND:-ensemble}
+  SNOWFLAKE_ENABLED: ${SNOWFLAKE_ENABLED:-false}
+  SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
+  SNOWFLAKE_USER: ${SNOWFLAKE_USER:-}
+  SNOWFLAKE_PASSWORD: ${SNOWFLAKE_PASSWORD:-}
+  B2C_JWT_SECRET: ${B2C_JWT_SECRET:-dev-b2c-jwt-secret-local-only}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
   DOCUMENT_PROCESSING: queue
   JSON_LOGS: "true"
   MIGRATE_ON_STARTUP: "false"
@@ -82,6 +95,18 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       retries: 20
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:6333/healthz || exit 1"]
+      interval: 10s
+      retries: 15
     restart: unless-stopped
 
   migrate:
@@ -215,3 +240,4 @@ volumes:
   pg-data:
   queue-data:
   docs-data:
+  qdrant-data:
